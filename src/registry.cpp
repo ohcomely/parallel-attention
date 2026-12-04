@@ -11,7 +11,8 @@
 namespace attn {
 
 namespace {
-constexpr std::array<const AlgorithmSpec*, 4> table{&algs::attn2d, &algs::attn3d, &algs::split, &algs::ring};
+constexpr std::array<const AlgorithmSpec*, 5> table{&algs::attn2d, &algs::attn3d, &algs::split, &algs::split_bal,
+                                                    &algs::ring};
 }
 
 std::span<const AlgorithmSpec* const> algorithms() { return table; }
@@ -36,7 +37,7 @@ std::optional<Dims> best_grid(const AlgorithmSpec& spec, const Shape& s, int P, 
     } catch (const std::invalid_argument&) {
       continue;
     }
-    const double w = spec.words(s, g, P);
+    const double w = spec.words(s, g, P, T);
     const bool tie = best && std::abs(w - best_words) <= 1e-9 * best_words;
     if (!best || (!tie && w < best_words) || (tie && std::tie(g.p3, g.p1) < std::tie(best->p3, best->p1))) {
       best = g;

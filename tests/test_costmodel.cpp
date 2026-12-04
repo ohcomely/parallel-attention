@@ -81,6 +81,22 @@ int main() {
   expect(std::isnan(thm_b_words({16384, 4096, 1024}, 64)), "Theorem B undefined for d1 != d2");
   expect(!best_grid(algorithm("split"), main_shape, 7), "Split needs even P");
 
+  // Balanced Split at n/d = 2 (the Merlin shape): fewer words than Split, still above Theorem B.
+  const Shape merlin{16384, 8192, 8192};
+  expect_grid("split-bal", merlin, 64, {4, 4, 2});
+  expect_near(best_words("split-bal", merlin, 64), 38354944, 0.5, "split-bal words at P=64");
+  expect_near(best_words("split-bal", merlin, 128), 27410432, 0.5, "split-bal words at P=128");
+  expect(best_words("split-bal", merlin, 128) < best_words("split", merlin, 128), "split-bal beats split at P=128");
+  expect(best_words("split-bal", merlin, 128) > thm_b_words(merlin, 128), "split-bal stays above Theorem B");
+  expect(split_producer_rows(merlin, {8, 1, 4}, 1) == 0, "p2 = 1: no rows to the producers (no consumer saving)");
+  {
+    const Dims g{4, 4, 2};
+    const int64_t rows = split_producer_rows(merlin, g, 1);
+    const SplitWords w = words_split(merlin, g, double(rows) / (merlin.n / g.p1));
+    expect(rows % g.p2 == 0 && std::abs(w.producer - w.consumer) < 0.02 * w.consumer,
+           "split-bal: producer rows a multiple of p2, producer and consumer words within 2%");
+  }
+
   // plan(): defaults, explicit grids and the error messages.
   const Plan p = plan("split", {16384, 4096}, 1024);
   expect(p.shape.d2 == 4096 && p.T == 1 && p.map == "kji", "plan fills defaults (d2 = d1, T = 1, map kji)");

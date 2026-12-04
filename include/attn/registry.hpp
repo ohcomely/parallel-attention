@@ -19,7 +19,7 @@ struct AlgorithmSpec {
   bool pipelined;  // accepts T > 1
   bool (*allows)(Dims g);                              // grid shapes the algorithm accepts
   void (*validate)(const Shape& s, Dims g, int T);     // throws std::invalid_argument if blocks do not divide
-  double (*words)(const Shape& s, Dims g, int P);      // busiest rank, row statistics excluded
+  double (*words)(const Shape& s, Dims g, int P, int T);  // busiest rank, row statistics excluded
   std::unique_ptr<Attention> (*make)(const Plan& p, MPI_Comm comm);
 };
 

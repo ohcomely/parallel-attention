@@ -73,7 +73,7 @@ class Attn3D final : public Attention {
 };
 
 void validate_3d(const Shape& s, Dims g, int) { make_layout3d(s, g, s.n); }
-double predicted_3d(const Shape& s, Dims g, int) { return words_3d(s, g); }
+double predicted_3d(const Shape& s, Dims g, int, int) { return words_3d(s, g); }
 std::unique_ptr<Attention> make_3d(const Plan& p, MPI_Comm comm) { return std::make_unique<Attn3D>(p, comm); }
 
 }  // namespace

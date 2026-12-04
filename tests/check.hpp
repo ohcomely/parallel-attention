@@ -68,8 +68,9 @@ struct Case {
   }
 };
 
-// Every configuration of the sanity check for P ranks: all 2D/3D grids (also with d2 != d1), Ring, and Split
-// with T in {1, 2, 4} on every group grid. `eq` is the d1 = d2 shape; the d2 != d1 cases use d2 = eq.d1 / 4.
+// Every configuration of the sanity check for P ranks: all 2D/3D grids (also with d2 != d1), Ring, and Split and
+// balanced Split with T in {1, 2, 4} on every group grid. `eq` is the d1 = d2 shape; the d2 != d1 cases use
+// d2 = eq.d1 / 4.
 inline std::vector<Case> sanity_cases(int P, bool include_d2 = true, Shape eq = {sanity_n, sanity_d, sanity_d}) {
   std::vector<Case> out;
   const Shape uneq{eq.n, eq.d1, eq.d1 / 4};
@@ -78,7 +79,8 @@ inline std::vector<Case> sanity_cases(int P, bool include_d2 = true, Shape eq = 
   out.push_back({"ring", eq, {}});
   if (P % 2 == 0)
     for (Dims d : all_grids(P / 2))
-      for (int T : {1, 2, 4}) out.push_back({"split", eq, {.grid = d, .T = T}});
+      for (const char* alg : {"split", "split-bal"})
+        for (int T : {1, 2, 4}) out.push_back({alg, eq, {.grid = d, .T = T}});
   return out;
 }
 

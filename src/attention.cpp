@@ -46,7 +46,7 @@ Plan plan(std::string_view alg, Shape s, int P, const Options& o) {
                                   std::to_string(P) + " ranks with T=" + std::to_string(o.T));
     g = *best;
   }
-  return {what, s, P, g, o.T, o.map, spec.words(s, g, P)};
+  return {what, s, P, g, o.T, o.map, spec.words(s, g, P, o.T)};
 }
 
 void device_init(MPI_Comm comm) {

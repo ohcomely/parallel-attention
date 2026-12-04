@@ -1,5 +1,6 @@
 #include "attn/costmodel.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -31,11 +32,26 @@ double words_3d(const Shape& p, Dims g) {
          c(g.p1, n * d2 / (g.p2 * g.p3)) + 2 * c(g.p3, n * n / (g.p1 * g.p2));
 }
 
-SplitWords words_split(const Shape& p, Dims g) {
+SplitWords words_split(const Shape& p, Dims g, double theta) {
   const double n = p.n, d1 = p.d1, d2 = p.d2;
-  const double s_over_k = c(g.p3, n * n / (g.p1 * g.p2));
-  return {c(g.p2, n * d1 / (g.p1 * g.p3)) + c(g.p1, n * d1 / (g.p2 * g.p3)) + s_over_k,
-          n * n / g.size() + s_over_k + c(g.p1, n * d2 / (g.p2 * g.p3)) + c(g.p2, n * d2 / (g.p1 * g.p3))};
+  const double s_over_k = c(g.p3, n * n / (g.p1 * g.p2)), o_block = n * d2 / (g.p1 * g.p3);
+  return {c(g.p2, n * d1 / (g.p1 * g.p3)) + c(g.p1, n * d1 / (g.p2 * g.p3)) + s_over_k + theta * o_block,
+          n * n / g.size() + s_over_k + c(g.p1, n * d2 / (g.p2 * g.p3)) + (1 - theta) * c(g.p2, o_block)};
+}
+
+int64_t split_producer_rows(const Shape& s, Dims g, int T) {
+  const int64_t rows = s.n / (int64_t(T) * g.p1), steps = rows / g.p2;
+  int64_t best = 0;
+  double best_words = 0;
+  for (int64_t k = 0; k <= steps; ++k) {
+    const SplitWords w = words_split(s, g, double(k) / steps);
+    const double busiest = std::max(w.producer, w.consumer);
+    if (k == 0 || busiest < best_words * (1 - 1e-12)) {
+      best = k;
+      best_words = busiest;
+    }
+  }
+  return best * g.p2;
 }
 
 double words_ring(const Shape& p, int P) { return c(P, double(p.n) * (p.d1 + p.d2)); }

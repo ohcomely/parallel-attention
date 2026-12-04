@@ -15,7 +15,11 @@ struct SplitWords {
   double producer, consumer;
 };
 double words_3d(const Shape& s, Dims g);
-SplitWords words_split(const Shape& s, Dims g);
+// theta: fraction of every row block of O that the producers finish (balanced Split); 0 for plain Split.
+SplitWords words_split(const Shape& s, Dims g, double theta = 0);
+// Balanced Split: O rows per pipeline row block (n / (T p1) rows) handed back to the producers. A multiple of p2
+// that minimises the busiest rank's words; ties go to fewer rows.
+int64_t split_producer_rows(const Shape& s, Dims g, int T);
 double words_ring(const Shape& s, int P);
 
 std::vector<Dims> all_grids(int ranks);  // every p1 x p2 x p3 with product `ranks`
