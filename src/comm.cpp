@@ -30,6 +30,18 @@ Comm Comm::dup(MPI_Comm comm, Timers& t) {
   return Comm(out, t);
 }
 
+std::vector<int> Comm::ranks_in(const Comm& other) const {
+  MPI_Group mine, theirs;
+  MPI_Comm_group(comm_, &mine);
+  MPI_Comm_group(other.comm_, &theirs);
+  std::vector<int> from(static_cast<size_t>(size_)), to(static_cast<size_t>(size_));
+  for (int r = 0; r < size_; ++r) from[size_t(r)] = r;
+  MPI_Group_translate_ranks(mine, size_, from.data(), theirs, to.data());
+  MPI_Group_free(&mine);
+  MPI_Group_free(&theirs);
+  return to;
+}
+
 void Comm::wait(Request& r) {
   const double t0 = start();
   MPI_Wait(&r.handle, MPI_STATUS_IGNORE);

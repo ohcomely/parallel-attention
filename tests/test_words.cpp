@@ -27,7 +27,8 @@ Words expected_3d(const Shape& p, Dims g) {
   return w;
 }
 
-Words expected_split(const Shape& p, Dims g, Role role) {
+// theta: fraction of each row block of O finished by the producers (balanced Split), 0 for plain Split.
+Words expected_split(const Shape& p, Dims g, Role role, double theta) {
   const double n = p.n, d1 = p.d1, d2 = p.d2;
   Words w{};
   if (role == Role::producer) {
@@ -35,11 +36,12 @@ Words expected_split(const Shape& p, Dims g, Role role) {
     w[int(Phase::K)] = c(g.p1, n * d1 / (g.p2 * g.p3));
     w[int(Phase::S_rs)] = c(g.p3, n * n / (g.p1 * g.p2));
     w[int(Phase::rowstat)] = 2 * c(g.p2, n / (g.p1 * g.p3));  // max all-reduce on the shard
+    w[int(Phase::O)] = theta * n * d2 / (g.p1 * g.p3);         // its rows, from all p2 consumers
   } else {
     w[int(Phase::S_handoff)] = n * n / (g.p1 * g.p2 * g.p3);
     w[int(Phase::S_ag)] = c(g.p3, n * n / (g.p1 * g.p2));
     w[int(Phase::V)] = c(g.p1, n * d2 / (g.p2 * g.p3));
-    w[int(Phase::O)] = c(g.p2, n * d2 / (g.p1 * g.p3));
+    w[int(Phase::O)] = (1 - theta) * c(g.p2, n * d2 / (g.p1 * g.p3));
     w[int(Phase::rowstat)] = 2 * c(g.p2, n / g.p1);  // sum all-reduce
   }
   return w;
@@ -65,9 +67,13 @@ int main(int argc, char** argv) {
       bench::run_timed(*alg, MPI_COMM_WORLD);
       const Timers& t = alg->timers();
       const Plan& p = alg->plan();
-      const Words want = p.alg == "ring"    ? expected_ring(p.shape, s.size)
-                         : p.alg == "split" ? expected_split(p.shape, p.grid, alg->role())
-                                            : expected_3d(p.shape, p.grid);
+      const bool split = p.alg == "split" || p.alg == "split-bal";
+      const double theta = p.alg == "split-bal" ? double(split_producer_rows(p.shape, p.grid, p.T)) /
+                                                      double(p.shape.n / (p.T * p.grid.p1))
+                                                : 0.0;
+      const Words want = p.alg == "ring" ? expected_ring(p.shape, s.size)
+                         : split         ? expected_split(p.shape, p.grid, alg->role(), theta)
+                                         : expected_3d(p.shape, p.grid);
       bool ok = true;
       for (int ph = 0; ph < num_phases; ++ph) {
         const bool match = std::abs(t.words[ph] - want[ph]) <= 1e-9 * std::max(1.0, want[ph]);
@@ -89,7 +95,7 @@ int main(int argc, char** argv) {
         if (!split_by_grid.count(key)) split_by_grid[key] = t.words;
         s.expect(split_by_grid[key] == t.words, c.describe() + ": words depend on T");
       }
-      s.log((ok ? "ok    " : "FAIL  ") + c.describe());
+      s.log((ok ? "ok    " : "FAIL  ") + c.describe() + (theta > 0 ? " theta " + std::to_string(theta) : ""));
     }
     rc = s.finish();
   }

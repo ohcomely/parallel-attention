@@ -1,6 +1,8 @@
 #pragma once
 #include <mpi.h>
 
+#include <vector>
+
 #include "attn/common.hpp"
 #include "attn/timers.hpp"
 
@@ -35,6 +37,7 @@ class Comm {
 
   int size() const { return size_; }
   int rank() const { return rank_; }
+  std::vector<int> ranks_in(const Comm& other) const;  // rank in `other` of each rank of this communicator
 
   template <class T>
   void allgather(const T* send, T* recv, int64_t count, Phase ph) {
