@@ -34,8 +34,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Identity follows the algorithm in every figure (categorical slots in fixed order).
 ALG = {"2d": ("2D", "#2a78d6", "o"), "3d": ("3D", "#eb6834", "s"), "split": ("Split", "#1baf7a", "D"),
-       "ring": ("Ring", "#c98500", "^")}
+       "split-bal": ("Split bal.", "#6250d6", "v"), "ring": ("Ring", "#c98500", "^")}
 ALGS = list(ALG)
+SPLITS = ("split", "split-bal")  # pipelined: shown at their best T
 PART = {"compute": ("compute", "#bdbcb6"), "comm": ("communication", "#6250d6"), "idle": ("idle", "#e87ba4")}
 INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e6e5e1", "#ffffff"
 
@@ -93,16 +94,16 @@ def Ps_of(S):
     return sorted({k[2] for k in S})
 
 
-def best_split(S, P):
-    """(T, stats) of the fastest Split pipeline depth at P, or None."""
-    c = [(k[1], s) for k, s in S.items() if k[0] == "split" and k[2] == P]
+def best_split(S, P, alg="split"):
+    """(T, stats) of the fastest pipeline depth of a Split variant at P, or None."""
+    c = [(k[1], s) for k, s in S.items() if k[0] == alg and k[2] == P]
     return min(c, key=lambda c: c[1]["t"]) if c else None
 
 
 def entry(S, alg, P):
     """Stats for an algorithm at P; Split at its best T. Returns (stats, T) or (None, None)."""
-    if alg == "split":
-        b = best_split(S, P)
+    if alg in SPLITS:
+        b = best_split(S, P, alg)
         return (b[1], b[0]) if b else (None, None)
     s = S.get((alg, 1, P))
     return (s, 1) if s else (None, None)
@@ -176,15 +177,15 @@ def fig_scaling(S, shape, out):
         y = [s["t"] for _, s, _ in pts]
         a.errorbar(x, y, yerr=[[s["t"] - s["lo"] for _, s, _ in pts], [s["hi"] - s["t"] for _, s, _ in pts]],
                    color=color, marker=marker, capsize=2, elinewidth=1)
-        labels_a.append((x[-1], y[-1], name + (" (best T)" if alg == "split" else "")))
+        labels_a.append((x[-1], y[-1], name + (" (best T)" if alg in SPLITS else "")))
         ratio = [(P, S[("2d", 1, P)]["t"] / s["t"], S[("2d", 1, P)]["t"] / s["hi"], S[("2d", 1, P)]["t"] / s["lo"])
                  for P, s, _ in pts if ("2d", 1, P) in S]
         if alg != "2d" and ratio:
             b.errorbar([r[0] for r in ratio], [r[1] for r in ratio],
                        yerr=[[r[1] - r[2] for r in ratio], [r[3] - r[1] for r in ratio]], color=color,
                        marker=marker, capsize=2, elinewidth=1)
-            labels_b.append((ratio[-1][0], ratio[-1][1], name + (" (best T)" if alg == "split" else "")))
-            if alg == "split":
+            labels_b.append((ratio[-1][0], ratio[-1][1], name + (" (best T)" if alg in SPLITS else "")))
+            if alg in SPLITS:
                 for (P, r, _, _), (_, _, T) in zip(ratio, pts):
                     b.annotate(f"T={T}", (P, r), xytext=(0, -12), textcoords="offset points", ha="center",
                                fontsize=6.5, color=INK2)
@@ -227,7 +228,7 @@ def fig_breakdown(S, shape, out):
             ax.annotate(f'{s["t"]:.2f}' + (" ↑" if clipped else ""), (i, top), xytext=(0, 2),
                         textcoords="offset points", ha="center", fontsize=7, color=INK)
         ax.set_xticks(range(len(items)))
-        ax.set_xticklabels([ALG[a][0] + (f"\nT={T}" if a == "split" else "") for a, _, T in items], fontsize=7.5)
+        ax.set_xticklabels([ALG[a][0] + (f"\nT={T}" if a in SPLITS else "") for a, _, T in items], fontsize=7.5)
         ax.grid(axis="x", visible=False)
         if clip:
             ax.set_ylim(0, clip * 1.12)
@@ -247,7 +248,7 @@ def fig_comm_model(S, shape, out):
             continue
         mb = 4 * s["words"] / 1e6
         name, color, marker = ALG[alg]
-        hollow = alg == "split" and T != best_split(S, P)[0]
+        hollow = alg in SPLITS and T != best_split(S, P, alg)[0]
         ax.scatter(mb, s["comm"], color=SURFACE if hollow else color, edgecolors=color, marker=marker, s=26,
                    linewidths=1.2, zorder=3)
         if alg in ("2d", "3d"):
@@ -269,7 +270,7 @@ def fig_comm_model(S, shape, out):
     ax.set_xlabel("predicted data received per rank (MB) = 4 B × words")
     ax.set_ylabel("measured comm time, slowest rank (s)")
     ax.set_title(f"Communication time vs the word model\n{shape}; numbers = P")
-    handles = [Line2D([], [], color=ALG[a][1], marker=ALG[a][2], ls="", label=ALG[a][0] + (" (best T)" if a == "split"
+    handles = [Line2D([], [], color=ALG[a][1], marker=ALG[a][2], ls="", label=ALG[a][0] + (" (best T)" if a in SPLITS
                                                                                           else "")) for a in ALGS]
     handles.append(Line2D([], [], color=ALG["split"][1], marker="D", ls="", mfc=SURFACE, label="Split, other T"))
     handles.append(Line2D([], [], color=INK2, ls="--", label="comm = bytes / bandwidth"))
@@ -327,7 +328,7 @@ def fig_variation(S, out):
                             textcoords="offset points", fontsize=6.5, color=INK2, va="center")
     ax.axhline(1, color=INK2, lw=0.8)
     ax.set_xticks(range(len(items)))
-    ax.set_xticklabels([ALG[k[0]][0] + (f" T={k[1]}" if k[0] == "split" else "") for k, _ in items], rotation=90,
+    ax.set_xticklabels([ALG[k[0]][0] + (f" T={k[1]}" if k[0] in SPLITS else "") for k, _ in items], rotation=90,
                        fontsize=6.5)
     ax.grid(axis="x", visible=False)
     prev = None
@@ -384,7 +385,7 @@ def fig_timeline(dir_, S, out, ranks=16):
         return
     key = lambda f: (f.stem.split("_")[1], int(f.stem.split("_")[2][1:]), int(f.stem.split("_")[3][1:]))  # alg, P, T
     P_max = max(key(f)[1] for f in files)  # one P only: the largest (where the regimes differ most)
-    order = {"2d": 0, "3d": 1, "split": 2}
+    order = {"2d": 0, "3d": 1, "split": 2, "split-bal": 3}
     files = sorted((f for f in files if key(f)[1] == P_max), key=lambda f: (order.get(key(f)[0], 9), *key(f)[1:]))
     fig, axes = plt.subplots(len(files), 1, figsize=(7.2, 0.4 + 1.15 * len(files)), sharex=True)
     axes = np.atleast_1d(axes)
@@ -395,14 +396,15 @@ def fig_timeline(dir_, S, out, ranks=16):
             if int(r["rank"]) >= ranks:
                 continue
             phase, role = r["phase"], r["role"]
-            kind = ("compute" if phase in {"gemm_s", "gemm_o", "exp", "rowmax", "rowsum", "normalize", "softmax", "init"}
-                    else "idle" if phase == "S_handoff" and role == "consumer" else "comm")
+            kind = ("compute" if phase in {"gemm_s", "gemm_o", "exp", "rowmax", "rowsum", "normalize", "softmax", "init",
+                                           "sum_o"}
+                    else "idle" if (phase, role) in {("S_handoff", "consumer"), ("O", "producer")} else "comm")
             t0, t1 = float(r["t_start"]), float(r["t_end"])
             ax.barh(int(r["rank"]), t1 - t0, left=t0, height=0.85, color=PART[kind][1], linewidth=0)
         s = S.get((alg, T, P))
-        ax.set_title(f"{ALG[alg][0]}{f' T={T}' if alg == 'split' else ''}, P = {P}"
+        ax.set_title(f"{ALG[alg][0]}{f' T={T}' if alg in SPLITS else ''}, P = {P}"
                      + (f"  (median {s['t']:.3f} s)" if s else "")
-                     + ("  even ranks produce S, odd ranks consume it" if alg == "split" else ""), fontsize=8.5)
+                     + ("  even ranks produce S, odd ranks consume it" if alg in SPLITS else ""), fontsize=8.5)
         ax.set_ylim(ranks - 0.5, -0.5)
         ax.set_yticks([0, ranks - 1])
         ax.grid(axis="y", visible=False)

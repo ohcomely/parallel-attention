@@ -44,6 +44,12 @@ near(1 - best_words("3d", n, d, 1024) / best_words("2d", n, d, 1024), 0.32, 0.00
 expect(math.isnan(cm.thm_b(16384, 4096, 1024, 64)), "Theorem B undefined for d1 != d2")
 expect(cm.best_grid("split", n, d, d, 7) is None, "Split needs even P")
 
+n, d = 16384, 8192  # balanced Split, same values as test_costmodel.cpp
+expect(cm.best_grid("split-bal", n, d, d, 64) == (4, 4, 2), "split-bal grid at P=64")
+near(cm.predicted_words("split-bal", n, d, d, 64, (4, 4, 2)), 38354944, 0.5, "split-bal words at P=64")
+near(cm.predicted_words("split-bal", n, d, d, 128, (4, 8, 2)), 27410432, 0.5, "split-bal words at P=128")
+expect(cm.split_producer_rows(n, d, d, (8, 1, 4)) == 0, "split-bal: p2 = 1 hands no rows to the producers")
+
 expect(stats.median_ci(range(20, 0, -1)) == (10.5, 6, 15, True), "median CI of 1..20")
 expect(not stats.median_ci([1, 2, 3, 4, 5])[3], "5 samples cannot give a 95% CI")
 expect(stats.median_ci([1, 2, 3, 4, 5, 6])[3], "6 samples give a 95% CI")

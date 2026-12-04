@@ -70,7 +70,7 @@ def mark_fastest(summaries):
 
 
 def print_table(summaries, out=sys.stdout):
-    head = (f"{'n':>6} {'d1':>5} {'d2':>5} {'P':>5} {'alg':>6} {'grid':>9} {'T':>3} {'reps':>4} {'median s':>10} "
+    head = (f"{'n':>6} {'d1':>5} {'d2':>5} {'P':>5} {'alg':>9} {'grid':>9} {'T':>3} {'reps':>4} {'median s':>10} "
             f"{'95% CI':>23} {'compute':>9} {'comm':>9} {'idle':>9} {'other':>9} {'pred_words':>11} {'':>4} jobs")
     print(head, file=out)
     for s in summaries:
@@ -78,7 +78,7 @@ def print_table(summaries, out=sys.stdout):
         ci = f"[{s['lo']:.4g}, {s['hi']:.4g}]" + ("" if s["exact"] else "?")
         idle = s["crit_idle_handoff"] + s["crit_idle_tail"]
         jobs = f"{s['jobs']}" + ("" if s["jobs_agree"] else " DISAGREE")
-        print(f"{s['n']:>6} {s['d1']:>5} {s['d2']:>5} {s['P']:>5} {s['alg']:>6} {grid:>9} {s['T']:>3} {s['reps']:>4} "
+        print(f"{s['n']:>6} {s['d1']:>5} {s['d2']:>5} {s['P']:>5} {s['alg']:>9} {grid:>9} {s['T']:>3} {s['reps']:>4} "
               f"{s['median']:10.4g} {ci:>23} {s['crit_compute']:9.3g} {s['crit_comm']:9.3g} {idle:9.3g} "
               f"{s['crit_other']:9.2g} {float(s['pred_words']):11.0f} {s.get('rank', ''):>4} {jobs}", file=out)
 
