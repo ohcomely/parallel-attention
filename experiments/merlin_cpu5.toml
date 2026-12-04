@@ -1,0 +1,40 @@
+# Merlin7 CPU, fifth round: Split with exponentials on the S shard (now with the plain softmax loops) and balanced
+# Split (split-bal: producers finish part of O). Same layout as rounds 2-3: 16 ranks x 8 cores per node,
+# OpenBLAS with 8 threads. Questions:
+#  * shard exponentials alone: 3D and Split against round 2 (merlin_cpu2: no shard exponentials, no OpenMP);
+#  * balancing: split-bal against split at the same P and T;
+#  * does split-bal beat 3D below P = 64, as the word model predicts?
+# Auto grids and busiest-rank words (millions), n = 16384, d = 8192:
+#     P = 16:  2d 4x4x1 100.7   3d 2x4x2 100.7   split 2x4x1 100.7   split-bal 2x4x1 86.3
+#     P = 32:  2d 4x8x1  83.9   3d 4x4x2  67.1   split 4x4x1  67.1   split-bal 2x4x2 59.9
+#     P = 64:  2d 8x8x1  58.7   3d 4x8x2  50.3   split 4x4x2  41.9   split-bal 4x4x2 38.4
+#     P = 128: 2d 8x16x1 46.1   3d 8x8x2  33.6   split 4x8x2  29.4   split-bal 4x8x2 27.4
+# split-bal rounds its handed-back rows per pipeline block, so its words move slightly with T (<= 0.4%); at
+# P = 32, T = 4 this makes 4x4x1 tie with 2x4x2 and the tie-break picks 4x4x1 (T = 1, 8 run 2x4x2).
+# Run merlin_check.toml first (correctness of split-bal at this shape). Then, from the repository root:
+#     sbatch --array=1-2%1 experiments/merlin_cpu.sbatch experiments/merlin_cpu5.toml
+name = "merlin_cpu5"
+jobs = 2
+shuffle = true
+ranks_per_node = 16
+launcher = ["srun", "--mpi=pmix", "--nodes={nodes}", "--ntasks={P}", "--ntasks-per-node=16", "--cpus-per-task=8",
+            "--hint=nomultithread", "--cpu-bind=cores"]
+env = { OPENBLAS_NUM_THREADS = "8" }
+
+[defaults]
+n = 16384
+d = 8192
+warmup = 3
+reps = 20
+max_reps = 50
+ci_target = 0.05
+timeline = true
+
+[[run]]
+alg = ["ring", "2d", "3d"]
+P = [16, 32, 64, 128]
+
+[[run]]
+alg = ["split", "split-bal"]
+P = [16, 32, 64, 128]
+T = [1, 4, 8]

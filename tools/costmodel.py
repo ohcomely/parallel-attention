@@ -30,23 +30,36 @@ def words_3d(n, d1, d2, g):
             + c(p1, n * d2 / (p2 * p3)) + 2 * c(p3, n * n / (p1 * p2)))
 
 
-def words_split_roles(n, d1, d2, g):
+def words_split_roles(n, d1, d2, g, theta=0.0):
+    """(producer, consumer) words; theta = fraction of each row block of O finished by the producers (split-bal)."""
     p1, p2, p3 = g
-    producer = c(p2, n * d1 / (p1 * p3)) + c(p1, n * d1 / (p2 * p3)) + c(p3, n * n / (p1 * p2))
+    o_block = n * d2 / (p1 * p3)
+    producer = c(p2, n * d1 / (p1 * p3)) + c(p1, n * d1 / (p2 * p3)) + c(p3, n * n / (p1 * p2)) + theta * o_block
     consumer = (n * n / (p1 * p2 * p3) + c(p3, n * n / (p1 * p2)) + c(p1, n * d2 / (p2 * p3))
-                + c(p2, n * d2 / (p1 * p3)))
+                + (1 - theta) * c(p2, o_block))
     return producer, consumer
+
+
+def split_producer_rows(n, d1, d2, g, T=1):
+    """split-bal: O rows per pipeline row block handed to the producers; the multiple of p2 with the fewest
+    busiest-rank words, ties to fewer rows."""
+    p1, p2, _ = g
+    steps = n // (T * p1) // p2
+    best = min(range(steps + 1), key=lambda k: (round(max(words_split_roles(n, d1, d2, g, k / steps)), 3), k))
+    return best * p2
 
 
 def words_ring(n, d1, d2, P):
     return c(P, n * (d1 + d2))
 
 
-def predicted_words(alg, n, d1, d2, P, g=None):
+def predicted_words(alg, n, d1, d2, P, g=None, T=1):
     if alg == "ring":
         return words_ring(n, d1, d2, P)
     if alg == "split":
         return max(words_split_roles(n, d1, d2, g))
+    if alg == "split-bal":
+        return max(words_split_roles(n, d1, d2, g, split_producer_rows(n, d1, d2, g, T) / (n // (T * g[0]))))
     return words_3d(n, d1, d2, g)
 
 
@@ -65,15 +78,16 @@ def all_grids(P):
 
 def best_grid(alg, n, d1, d2, P, T=1):
     """Fewest predicted words; ties: smaller p3, then smaller p1. 3d means p3 > 1, 2d means p3 = 1."""
-    ranks, rows = (P // 2, n // T) if alg == "split" else (P, n)
-    if alg == "split" and (P % 2 or n % T):
+    split = alg in ("split", "split-bal")
+    ranks, rows = (P // 2, n // T) if split else (P, n)
+    if split and (P % 2 or n % T):
         return None
     keep = {"2d": lambda g: g[2] == 1, "3d": lambda g: g[2] > 1}.get(alg, lambda g: True)
     cands = [g for g in all_grids(ranks) if keep(g) and valid(n, d1, d2, g, rows)]
     if not cands:
         return None
-    fewest = min(predicted_words(alg, n, d1, d2, P, g) for g in cands)
-    ties = [g for g in cands if predicted_words(alg, n, d1, d2, P, g) <= fewest * (1 + 1e-9)]
+    fewest = min(predicted_words(alg, n, d1, d2, P, g, T) for g in cands)
+    ties = [g for g in cands if predicted_words(alg, n, d1, d2, P, g, T) <= fewest * (1 + 1e-9)]
     return min(ties, key=lambda g: (g[2], g[0]))
 
 
@@ -87,10 +101,10 @@ def main():
     n, d1 = args.n, args.d
     d2 = args.d2 or d1
     print(f"n={n} d1={d1} d2={d2}   words received by the busiest rank")
-    print(f"{'P':>6} {'thmA':>12} {'thmB':>12} {'2d':>22} {'3d':>22} {'split':>22} {'ring':>12}")
+    print(f"{'P':>6} {'thmA':>12} {'thmB':>12} {'2d':>22} {'3d':>22} {'split':>22} {'split-bal':>22} {'ring':>12}")
     for P in args.P:
         cells = []
-        for alg in ("2d", "3d", "split"):
+        for alg in ("2d", "3d", "split", "split-bal"):
             g = best_grid(alg, n, d1, d2, P)
             cells.append(f"{predicted_words(alg, n, d1, d2, P, g):11.0f} {'x'.join(map(str, g)):>10}" if g else
                          f"{'-':>22}")

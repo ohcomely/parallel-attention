@@ -18,7 +18,7 @@ alg = ["ring", "2d", "3d"]
 P = [16, 128]
 
 [[run]]
-alg = "split"
+alg = ["split", "split-bal"]
 P = [16, 128]
 T = [1, 4]
 
