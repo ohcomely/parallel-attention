@@ -187,7 +187,8 @@ def fig_scaling(S, shape, out):
             labels_b.append((ratio[-1][0], ratio[-1][1], name + (" (best T)" if alg in SPLITS else "")))
             if alg in SPLITS:
                 for (P, r, _, _), (_, _, T) in zip(ratio, pts):
-                    b.annotate(f"T={T}", (P, r), xytext=(0, -12), textcoords="offset points", ha="center",
+                    b.annotate(f"T={T}", (P, r), xytext=(0, 7 if alg == "split-bal" else -12),
+                               textcoords="offset points", ha="center",
                                fontsize=6.5, color=INK2)
     base = S.get(("2d", 1, Ps[0]))
     if base:
@@ -228,7 +229,8 @@ def fig_breakdown(S, shape, out):
             ax.annotate(f'{s["t"]:.2f}' + (" ↑" if clipped else ""), (i, top), xytext=(0, 2),
                         textcoords="offset points", ha="center", fontsize=7, color=INK)
         ax.set_xticks(range(len(items)))
-        ax.set_xticklabels([ALG[a][0] + (f"\nT={T}" if a in SPLITS else "") for a, _, T in items], fontsize=7.5)
+        ax.set_xticklabels([ALG[a][0].replace(" ", "\n") + (f"\nT={T}" if a in SPLITS else "") for a, _, T in items],
+                           fontsize=7.5)
         ax.grid(axis="x", visible=False)
         if clip:
             ax.set_ylim(0, clip * 1.12)
