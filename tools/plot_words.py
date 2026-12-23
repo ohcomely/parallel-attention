@@ -57,8 +57,8 @@ def regimes(ax, n, d, top):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--n", type=int, default=16384)
-    ap.add_argument("--d", type=int, default=4096)
+    ap.add_argument("--n", type=int, default=32768)
+    ap.add_argument("--d", type=int, default=16384)
     ap.add_argument("--Pmax", type=int, default=4096)
     ap.add_argument("--out", default="figures/words_vs_P.png")
     args = ap.parse_args()
