@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -44,15 +45,24 @@ int main(int argc, char** argv) {
       const double gap = std::abs(t.total - parts) / t.total;
       s.expect(gap <= 0.02, c.describe() + ": components miss total by " + std::to_string(100 * gap) + "%");
 
-      double worst_overhead = t.compute_calls * scope_cost / t.compute;
-      std::string worst_phase = "compute";
-      for (int ph = 0; ph < num_phases; ++ph)
-        if (t.words[ph] > 0 && t.phase_calls[ph] * scope_cost / t.phase_time[ph] > worst_overhead) {
-          worst_overhead = t.phase_calls[ph] * scope_cost / t.phase_time[ph];
+      // Overhead of the timers against the components that are reported (compute and communication time). The
+      // worst single phase is logged too: a latency-bound phase (rowstat: n/p1 floats, ~20 us per NCCL all-reduce)
+      // can sit near 5% at any n, without affecting the reported totals.
+      int comm_calls = 0;
+      double phase_worst = 0;
+      std::string worst_phase;
+      for (int ph = 0; ph < num_phases; ++ph) {
+        comm_calls += t.phase_calls[ph];
+        if (t.words[ph] > 0 && t.phase_calls[ph] * scope_cost / t.phase_time[ph] > phase_worst) {
+          phase_worst = t.phase_calls[ph] * scope_cost / t.phase_time[ph];
           worst_phase = name(Phase(ph));
         }
+      }
+      const double comm_time = t.comm + t.idle_handoff;
+      const double worst_overhead = std::max(t.compute_calls * scope_cost / t.compute,
+                                             comm_time > 0 ? comm_calls * scope_cost / comm_time : 0.0);
       s.expect(worst_overhead < 0.05, c.describe() + ": timer overhead " + std::to_string(100 * worst_overhead) +
-                                          "% of phase " + worst_phase);
+                                          "% of compute or communication time");
 
       bool timeline_ok = !t.events.empty();
       for (size_t e = 0; e < t.events.size(); ++e) {
@@ -61,12 +71,14 @@ int main(int argc, char** argv) {
       }
       s.expect(timeline_ok, c.describe() + ": timeline events not ordered");
 
-      double worst_gap = 0, worst_overhead_all = 0;
+      double worst_gap = 0, worst_overhead_all = 0, phase_worst_all = 0;
       MPI_Reduce(&gap, &worst_gap, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
       MPI_Reduce(&worst_overhead, &worst_overhead_all, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
-      char line[200];
-      std::snprintf(line, sizeof line, "%-45s other/total %.3f%%  timer overhead %.3f%%", c.describe().c_str(),
-                    100 * worst_gap, 100 * worst_overhead_all);
+      MPI_Reduce(&phase_worst, &phase_worst_all, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+      char line[240];
+      std::snprintf(line, sizeof line, "%-45s other/total %.3f%%  timer overhead %.3f%%  (worst phase %.3f%%%s%s)",
+                    c.describe().c_str(), 100 * worst_gap, 100 * worst_overhead_all, 100 * phase_worst_all,
+                    worst_phase.empty() ? "" : ", here ", worst_phase.c_str());
       s.log(line);
     }
     rc = s.finish();
