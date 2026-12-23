@@ -13,7 +13,7 @@ void device_free(void* p);
 void copy_to_device(void* dst, const void* src, size_t bytes);  // host -> device
 void copy_to_host(void* dst, const void* src, size_t bytes);    // device -> host
 void copy_device(void* dst, const void* src, size_t bytes);     // device -> device
-void device_sync();             // wait for all queued device work; no-op on CPU
+void device_sync();             // wait for queued compute work (default stream); no-op on CPU
 void select_device(int node_local_rank);  // GPU: device node_local_rank % device count; no-op on CPU.
                                           // Called by attn::device_init (attention.hpp).
 

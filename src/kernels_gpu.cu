@@ -1,5 +1,6 @@
 // GPU backend of kernels.hpp and device.hpp: cuBLAS GEMMs and simple row kernels (one thread block per row), all on
-// the default stream. Kernel launches are asynchronous; device_sync() (called by Timed and Comm) waits for them.
+// the default stream. Kernel launches are asynchronous; device_sync() (called by Timed and Comm) waits for them, and
+// only for them: NCCL runs on the communicators' own non-blocking streams, which Comm waits for itself.
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
 
@@ -284,7 +285,7 @@ void copy_device(void* dst, const void* src, size_t bytes) {
   if (bytes) ATTN_CHECK(cudaMemcpyAsync(dst, src, bytes, cudaMemcpyDeviceToDevice, 0));
 }
 
-void device_sync() { ATTN_CHECK(cudaDeviceSynchronize()); }
+void device_sync() { ATTN_CHECK(cudaStreamSynchronize(nullptr)); }  // the legacy default stream
 
 void select_device(int node_local_rank) {
   int count = 0;

@@ -1,5 +1,7 @@
 #include "bench/report.hpp"
 
+#include "attn/comm.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -58,7 +60,9 @@ RunInfo run_info(MPI_Comm comm) {
   r.machine = sanitize(host);
   char lib[MPI_MAX_LIBRARY_VERSION_STRING];
   MPI_Get_library_version(lib, &len);
-  r.mpi = sanitize(std::string(lib).substr(0, std::string(lib).find(',')));
+  r.mpi = std::string(lib).substr(0, std::string(lib).find(','));
+  if (const std::string c = comm_library(); !c.empty()) r.mpi = c + " (MPI: " + r.mpi + ")";  // algorithms use NCCL
+  r.mpi = sanitize(r.mpi);
   r.compiler = sanitize(__VERSION__);
   device_init(comm);
   r.device = device_info();

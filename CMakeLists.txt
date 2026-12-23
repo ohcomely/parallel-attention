@@ -11,6 +11,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(ATTN_GPU "Build the CUDA/cuBLAS path (kernels_gpu.cu) instead of the CPU/BLAS path" OFF)
+option(ATTN_NCCL "GPU path: communicate through NCCL (default) instead of GPU-aware MPI" ON)
 set(ATTN_MPIEXEC_EXTRA "--oversubscribe" CACHE STRING "Extra mpiexec flags for tests")
 set(ATTN_TEST_RANKS 1 2 4 8 CACHE STRING "Rank counts used by ctest")
 
@@ -25,6 +26,10 @@ if(ATTN_GPU)
   set(KERNEL_SOURCES src/kernels_gpu.cu)
   set(BLAS_LIBS CUDA::cudart CUDA::cublas)
   set(BLAS_NAME cuBLAS)
+  if(ATTN_NCCL)
+    find_path(NCCL_INCLUDE_DIR nccl.h HINTS ENV NCCL_HOME ${CUDAToolkit_INCLUDE_DIRS} PATH_SUFFIXES include REQUIRED)
+    find_library(NCCL_LIBRARY nccl HINTS ENV NCCL_HOME ${CUDAToolkit_LIBRARY_DIR} PATH_SUFFIXES lib lib64 REQUIRED)
+  endif()
 elseif(APPLE)
   find_library(ACCELERATE Accelerate REQUIRED)
   set(KERNEL_SOURCES src/kernels_cpu.cpp)
@@ -59,6 +64,7 @@ add_library(attn
   src/registry.cpp
   src/costmodel.cpp
   src/comm.cpp
+  $<IF:$<AND:$<BOOL:${ATTN_GPU}>,$<BOOL:${ATTN_NCCL}>>,src/comm_nccl.cpp,src/comm_mpi.cpp>
   src/grid.cpp
   src/layout.cpp
   src/timers.cpp
@@ -69,6 +75,10 @@ add_library(attn
 target_include_directories(attn PUBLIC include PRIVATE src)
 target_link_libraries(attn PUBLIC attn_kernels MPI::MPI_CXX)
 target_compile_options(attn PRIVATE -Wall -Wextra)
+if(ATTN_GPU AND ATTN_NCCL)
+  target_include_directories(attn PRIVATE ${NCCL_INCLUDE_DIR})
+  target_link_libraries(attn PRIVATE ${NCCL_LIBRARY} CUDA::cudart)
+endif()
 
 # Benchmark harness for the paper: generated inputs, fp64 reference, measurement protocol, CSV output.
 add_library(attn_bench
