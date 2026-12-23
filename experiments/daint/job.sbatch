@@ -12,6 +12,7 @@
 #SBATCH --job-name=attn
 #SBATCH --output=attn-%j.out
 set -euo pipefail
+source experiments/daint/env.sh
 
 spec=${1:?usage: sbatch -A ACCOUNT -N NODES experiments/daint/job.sbatch SPEC [JOB]}
 job=${2:-${SLURM_ARRAY_TASK_ID:-}}

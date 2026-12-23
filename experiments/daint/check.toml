@@ -3,7 +3,6 @@
 #     sbatch -A ACCOUNT -p debug -N 2 experiments/daint/job.sbatch experiments/daint/check.toml
 ranks_per_node = 4
 launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
-env = { MPICH_GPU_SUPPORT_ENABLED = "1" }
 
 [defaults]
 n = 2048

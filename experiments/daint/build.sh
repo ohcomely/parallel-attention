@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the GPU path on a Daint login node, from the repository root:  experiments/daint/build.sh
-# Uses the prgenv-gnu uenv (GCC, CUDA, cuBLAS, Cray MPICH with GPU support); the same image is named in
+# Uses the prgenv-gnu uenv (GCC, CUDA, cuBLAS, NCCL with the Slingshot plugin, Cray MPICH); the same image is named in
 # job.sbatch and test.sbatch. Pulls the image on first use. Then, on one node of the debug partition:
 #     sbatch -A ACCOUNT experiments/daint/test.sbatch
 #     sbatch -A ACCOUNT -p debug -N 2 experiments/daint/job.sbatch experiments/daint/check.toml

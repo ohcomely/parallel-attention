@@ -5,7 +5,6 @@ jobs = 2
 shuffle = true
 ranks_per_node = 4
 launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
-env = { MPICH_GPU_SUPPORT_ENABLED = "1" }
 
 [defaults]
 n = 32768

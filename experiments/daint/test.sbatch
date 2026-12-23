@@ -9,7 +9,7 @@
 #SBATCH --job-name=attn-test
 #SBATCH --output=attn-test-%j.out
 set -euo pipefail
-export MPICH_GPU_SUPPORT_ENABLED=1
+source experiments/daint/env.sh
 nvidia-smi -L
-ldd build/attnbench | grep -q libmpi_gtl_cuda || { echo "attnbench is not linked to the GTL library"; exit 1; }
+ldd build/attnbench | grep -q libnccl || { echo "attnbench is not linked to NCCL"; exit 1; }
 ctest --test-dir build --output-on-failure
