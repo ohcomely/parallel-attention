@@ -1,0 +1,33 @@
+# Daint GPU correctness at small size: every algorithm against the fp64 reference, one repetition, at most 2 nodes
+# (fits the debug partition). P = 4 exercises GPU-to-GPU MPI inside a node, P = 8 across two nodes.
+#     sbatch -A ACCOUNT -p debug -N 2 experiments/daint/job.sbatch experiments/daint/check.toml
+ranks_per_node = 4
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
+env = { MPICH_GPU_SUPPORT_ENABLED = "1" }
+
+[defaults]
+n = 2048
+d = 512
+warmup = 1
+reps = 3
+max_reps = 3
+check = true
+
+[[run]]
+P = 1
+alg = "2d"
+
+[[run]]
+alg = ["ring", "2d", "3d", "split"]
+P = [4, 8]
+
+[[run]]
+alg = "split"
+P = 8
+T = 4
+timeline = true
+
+[[run]]  # d1 != d2
+alg = "3d"
+P = 8
+d2 = 128
