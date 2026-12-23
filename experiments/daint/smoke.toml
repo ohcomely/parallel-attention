@@ -1,0 +1,32 @@
+# Daint smoke test at the paper's shape (n = 32768, d = 16384) before any large allocation: memory at P = 1
+# (about 17 GB), large GPU-aware messages inside a node (P = 4) and across 2 / 4 nodes (P = 8 / 16), and a first look
+# at the timings. Few repetitions: not for the paper. Fits the debug partition (4 nodes, a few minutes):
+#     sbatch -A ACCOUNT -p debug -N 4 -t 00:20:00 experiments/daint/job.sbatch experiments/daint/smoke.toml
+ranks_per_node = 4
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
+env = { MPICH_GPU_SUPPORT_ENABLED = "1" }
+
+[defaults]
+n = 32768
+d = 16384
+warmup = 2
+reps = 5
+max_reps = 5
+
+[[run]]
+P = 1
+alg = "2d"
+
+[[run]]
+alg = ["ring", "2d", "3d"]
+P = [4, 8, 16]
+
+[[run]]
+alg = "split"
+P = [4, 8, 16]
+T = [1, 4]
+
+[[run]]  # per-rank breakdown at the largest P
+alg = ["2d", "3d"]
+P = 16
+timeline = true
