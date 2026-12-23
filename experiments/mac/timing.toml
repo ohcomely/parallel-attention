@@ -1,7 +1,6 @@
 # Curiosity timing on the MacBook (not for the paper): Ring vs 2D vs 3D at P = 8 with n = d = 4096 (3D regime),
 # plus a single-rank baseline. One BLAS thread per rank. Finding so far: Accelerate's SGEMM shares one matrix
 # unit, so the Mac cannot rank the algorithms.
-name = "mac_timing"
 jobs = 2
 shuffle = true
 env = { VECLIB_MAXIMUM_THREADS = "1" }

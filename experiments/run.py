@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""Run an experiment described by a TOML spec (see experiments/*.toml).
+"""Run an experiment described by a TOML spec.
 
-    python3 experiments/run.py experiments/sanity_mac.toml            # run locally
-    python3 experiments/run.py experiments/e1_strong.toml --dry-run   # show runs, grids and commands only
-    python3 experiments/run.py experiments/merlin_cpu.toml --job 2    # only job 2 (one Slurm allocation per job)
+Specs live in one folder per platform; results go to results/<platform>/<spec>/ unless --out is given:
+
+    experiments/mac/      sanity.toml, timing.toml         CPU path on the MacBook (mpirun)
+    experiments/merlin/   check.toml, scaling.toml         CPU experiments on Merlin7 (build.sh, job.sbatch)
+    experiments/daint/    check.toml, e1_strong.toml ...   GPU experiments on Daint, the paper's numbers
+                                                           (build.sh, test.sbatch, job.sbatch)
+
+    python3 experiments/run.py experiments/mac/sanity.toml              # run locally
+    python3 experiments/run.py experiments/daint/e1_strong.toml --dry-run   # runs, grids and commands only
+    python3 experiments/run.py experiments/merlin/scaling.toml --job 2  # only job 2 (one Slurm allocation per job)
 
 A spec has top-level settings, a [defaults] table and one or more [[run]] tables:
 
-    name     = "e1_strong"                 # output directory results/<name>/ unless --out is given
     jobs     = 2                           # independent repetitions of the whole experiment (allocations)
     shuffle  = true                        # randomise the order of P values and of runs within each P
     launcher = ["mpirun", "-np", "{P}"]    # command prefix; {P} = rank count, {nodes} = ceil(P / ranks_per_node)
@@ -24,7 +30,7 @@ A spec has top-level settings, a [defaults] table and one or more [[run]] tables
 
 Every key other than P becomes an attnbench option (`max_reps = 60` -> `--max-reps 60`, `check = true` -> `--check`).
 `timeline = true` writes timeline_<alg>_P<P>_T<T>[_<grid>]_job<j>.csv next to results.csv. All runs with the same P in one job
-go into a single `attnbench --batch` call. Each job's rows are labelled <name>-<job> in the job_id column.
+go into a single `attnbench --batch` call. Each job's rows are labelled <platform>/<spec>-<job> in the job_id column.
 """
 import argparse
 import itertools
@@ -43,7 +49,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TOP_LEVEL = {"name", "jobs", "shuffle", "launcher", "ranks_per_node", "env", "defaults", "run"}
+TOP_LEVEL = {"jobs", "shuffle", "launcher", "ranks_per_node", "env", "defaults", "run"}
 
 
 def expand(spec):
@@ -84,7 +90,7 @@ def options(run, out_dir, job):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("spec", type=Path)
-    ap.add_argument("--out", type=Path, help="output directory (default: results/<name>)")
+    ap.add_argument("--out", type=Path, help="output directory (default: results/<platform>/<spec>)")
     ap.add_argument("--bench", type=Path, default=ROOT / "build" / "attnbench")
     ap.add_argument("--seed", type=int, default=0, help="seed for the run order")
     ap.add_argument("--job", type=int, help="run only this job (1 .. jobs), e.g. one per Slurm allocation")
@@ -94,12 +100,12 @@ def main():
     spec = tomllib.loads(a.spec.read_text())
     unknown = set(spec) - TOP_LEVEL
     require(not unknown, f"unknown top-level keys {sorted(unknown)} in {a.spec}")
-    name = spec.get("name", a.spec.stem)
+    platform, name = a.spec.resolve().parent.name, a.spec.stem
     jobs = spec.get("jobs", 1)
     launcher = spec.get("launcher", ["mpirun", "-np", "{P}"])
     rpn = spec.get("ranks_per_node")
     require(rpn or not any("{nodes}" in part for part in launcher), "launcher uses {nodes}: set ranks_per_node")
-    out_dir = (a.out or ROOT / "results" / name).resolve()
+    out_dir = (a.out or ROOT / "results" / platform / name).resolve()
     require(a.job is None or 1 <= a.job <= jobs, f"--job must be in 1 .. {jobs}")
     runs = expand(spec)
     require(runs, f"{a.spec} defines no runs")
@@ -128,7 +134,7 @@ def main():
                 rng.shuffle(by_P[P])
         if a.job is not None and job != a.job:  # skipped after shuffling, so the order matches a full run
             continue
-        job_id = f"{name}-{job}"
+        job_id = f"{platform}/{name}-{job}"
         for P in order:
             batch = batch_dir / f"job{job}_P{P}.txt"
             lines = [shlex.join(options(run, out_dir, job)) for run in by_P[P]]

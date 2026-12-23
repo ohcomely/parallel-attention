@@ -1,6 +1,5 @@
-# Sanity check (MacBook, CPU path, not reported): every algorithm against the fp64 reference at small size.
+# MacBook sanity check (CPU path, not reported): every algorithm against the fp64 reference at small size.
 # Run the unit tests first: ctest --test-dir build --output-on-failure
-name = "sanity_mac"
 launcher = ["mpirun", "--oversubscribe", "-np", "{P}"]
 
 [defaults]

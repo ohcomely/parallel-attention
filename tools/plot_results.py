@@ -1,7 +1,7 @@
 """Analysis figures for one experiment directory (results.csv, optional timeline_*.csv).
 
-    python tools/plot_results.py results/merlin_cpu2                              # -> figures/merlin_cpu2/
-    python tools/plot_results.py results/merlin_cpu2 --compare results/merlin_cpu  # + placement figure
+    python tools/plot_results.py results/merlin/scaling                    # -> figures/merlin/scaling/
+    python tools/plot_results.py results/merlin/merlin_cpu2 --compare results/merlin/merlin_cpu  # + placement figure
 
 Each figure is written as .png (review) and .pdf (paper):
   1_scaling      time vs P, and speedup over 2D at the same P (Split at its best T)
@@ -416,11 +416,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", type=Path, help="experiment directory with results.csv")
     ap.add_argument("--compare", type=Path, help="second experiment for the placement figure")
-    ap.add_argument("--out", type=Path, help="output directory (default figures/<dir name>)")
+    ap.add_argument("--out", type=Path, help="output directory (default figures/<platform>/<spec>)")
     a = ap.parse_args()
     rows = load(a.dir / "results.csv")
     S = summarize(rows)
-    out = a.out or ROOT / "figures" / a.dir.name
+    out = a.out or ROOT / "figures" / a.dir.resolve().parent.name / a.dir.name
     out.mkdir(parents=True, exist_ok=True)
     shape = f'n = {rows[0]["n"]}, d = {rows[0]["d1"]}'
     fig_scaling(S, shape, out)

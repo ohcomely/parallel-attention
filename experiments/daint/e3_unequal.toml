@@ -1,9 +1,11 @@
 # E3, unequal head dimensions (table): n = 32768, d1 = 16384 (Q, K), d2 = 4096 (V). Loop 1 is in its 3D regime for
 # P >= n^2/d1^2 = 4, loop 2 for P >= n^2/d2^2 = 64, so P = 4 / 16 / 128 is 2D/2D, mixed, 3D/3D.
 # TODO: add the mixed 2D+3D algorithm once implemented.
-name = "e3_unequal"
 jobs = 2
 shuffle = true
+ranks_per_node = 4
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
+env = { MPICH_GPU_SUPPORT_ENABLED = "1" }
 
 [defaults]
 n = 32768

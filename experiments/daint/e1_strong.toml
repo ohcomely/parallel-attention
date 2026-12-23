@@ -1,9 +1,11 @@
 # E1, strong scaling (Figure 1): n = 32768, d = 16384 (n/d = 2, n^2/d^2 = 4) on up to 128 GPUs (Daint).
 # Regimes: 2D best for P <= 4, 3D from P = 32 (+14-27% fewer words than 2D), Split from P = 64 (+12-17% vs 3D).
-# Two allocations, random order within each. On Slurm, replace `launcher` (e.g. ["srun", "-n", "{P}"]).
-name = "e1_strong"
+# Two allocations, random order within each.
 jobs = 2
 shuffle = true
+ranks_per_node = 4
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
+env = { MPICH_GPU_SUPPORT_ENABLED = "1" }
 
 [defaults]
 n = 32768

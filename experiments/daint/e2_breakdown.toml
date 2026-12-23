@@ -1,8 +1,10 @@
 # E2, time breakdown (Figure 2): one P per regime at n = 32768, d = 16384: P = 4 (2D), 32 (3D), 128 (Split).
 # TODO: Split T values should be 1, T*, 4T* once T* is known (placeholder 1, 4, 16).
-name = "e2_breakdown"
 jobs = 2
 shuffle = true
+ranks_per_node = 4
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
+env = { MPICH_GPU_SUPPORT_ENABLED = "1" }
 
 [defaults]
 n = 32768
