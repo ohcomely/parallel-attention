@@ -16,6 +16,13 @@ double timed_scope_cost() {
   return (now() - t0) / reps;
 }
 
+// The checks compare fixed per-call costs (clock reads, device syncs) with phase times, so the shape must make
+// phases long enough on the backend. A GH200 runs the n = 2048 sanity shape in tens of microseconds per phase.
+Shape timing_shape() {
+  return device_info().device == "cpu" ? Shape{test::sanity_n, test::sanity_d, test::sanity_d}
+                                       : Shape{8192, 2048, 2048};
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -25,7 +32,7 @@ int main(int argc, char** argv) {
     test::Suite s;
     const double scope_cost = timed_scope_cost();
     s.log("cost of one timed scope: " + std::to_string(scope_cost * 1e9) + " ns");
-    for (const test::Case& c : test::sanity_cases(s.size, false)) {
+    for (const test::Case& c : test::sanity_cases(s.size, false, timing_shape())) {
       if (c.alg == "split" && c.opts.T != 2) continue;
       auto alg = c.build(s);
       if (!alg) continue;
@@ -38,11 +45,14 @@ int main(int argc, char** argv) {
       s.expect(gap <= 0.02, c.describe() + ": components miss total by " + std::to_string(100 * gap) + "%");
 
       double worst_overhead = t.compute_calls * scope_cost / t.compute;
+      std::string worst_phase = "compute";
       for (int ph = 0; ph < num_phases; ++ph)
-        if (t.words[ph] > 0)
-          worst_overhead = std::max(worst_overhead, t.phase_calls[ph] * scope_cost / t.phase_time[ph]);
-      s.expect(worst_overhead < 0.05, c.describe() + ": timer overhead " +
-                                          std::to_string(100 * worst_overhead) + "% of a phase");
+        if (t.words[ph] > 0 && t.phase_calls[ph] * scope_cost / t.phase_time[ph] > worst_overhead) {
+          worst_overhead = t.phase_calls[ph] * scope_cost / t.phase_time[ph];
+          worst_phase = name(Phase(ph));
+        }
+      s.expect(worst_overhead < 0.05, c.describe() + ": timer overhead " + std::to_string(100 * worst_overhead) +
+                                          "% of phase " + worst_phase);
 
       bool timeline_ok = !t.events.empty();
       for (size_t e = 0; e < t.events.size(); ++e) {
