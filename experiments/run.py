@@ -11,6 +11,7 @@ Specs live in one folder per platform; results go to results/<platform>/<spec>/ 
     python3 experiments/run.py experiments/mac/sanity.toml              # run locally
     python3 experiments/run.py experiments/daint/e1_strong.toml --dry-run   # runs, grids and commands only
     python3 experiments/run.py experiments/merlin/scaling.toml --job 2  # only job 2 (one Slurm allocation per job)
+    python3 experiments/run.py experiments/daint/e1_pilot.toml --P 1 4 8  # only these rank counts
 
 A spec has top-level settings, a [defaults] table and one or more [[run]] tables:
 
@@ -94,6 +95,8 @@ def main():
     ap.add_argument("--bench", type=Path, default=ROOT / "build" / "attnbench")
     ap.add_argument("--seed", type=int, default=0, help="seed for the run order")
     ap.add_argument("--job", type=int, help="run only this job (1 .. jobs), e.g. one per Slurm allocation")
+    ap.add_argument("--P", type=int, nargs="+", metavar="P",
+                    help="run only these rank counts, e.g. small P on a debug allocation and large P elsewhere")
     ap.add_argument("--dry-run", action="store_true", help="print plans and commands, run nothing")
     a = ap.parse_args()
 
@@ -108,7 +111,9 @@ def main():
     out_dir = (a.out or ROOT / "results" / platform / name).resolve()
     require(a.job is None or 1 <= a.job <= jobs, f"--job must be in 1 .. {jobs}")
     runs = expand(spec)
-    require(runs, f"{a.spec} defines no runs")
+    if a.P:
+        runs = [r for r in runs if r["P"] in a.P]
+    require(runs, f"{a.spec} defines no runs" + (f" with P in {a.P}" if a.P else ""))
     require(a.bench.exists() or a.dry_run, f"{a.bench} not found; build first (cmake --build build)")
 
     if a.dry_run and a.bench.exists():  # show what the cost model picks for each run

@@ -1,8 +1,10 @@
 # E1 pilot (not for the paper): strong scaling at n = 32768, d = 16384 up to P = 128 on one allocation, to settle
 # before the final E1: Split's T (sweep 1 ... 16), grids that tie on predicted words at P = 64 / 128 (placement
 # decides between them), and whether plain Split beats 3D at scale. Fewer repetitions than e1_strong.
-# Estimated ~10 min (46 configurations); submit with a short limit so it can be backfilled:
-#     sbatch -A ACCOUNT -N 32 -t 00:25:00 experiments/daint/job.sbatch experiments/daint/e1_pilot.toml
+# 49 configurations, estimated ~11 min. P <= 32 fits the debug partition (8 nodes, ~5 min); P = 64 / 128 needs
+# normal (32 nodes, ~7 min; a short limit helps backfill). Both append to results/daint/e1_pilot/:
+#     sbatch -A ACCOUNT -p debug -N 8 -t 00:15:00 experiments/daint/job.sbatch experiments/daint/e1_pilot.toml --P 1 4 8 16 32
+#     sbatch -A ACCOUNT -N 32 -t 00:20:00 experiments/daint/job.sbatch experiments/daint/e1_pilot.toml --P 64 128
 ranks_per_node = 4
 launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
 
