@@ -21,18 +21,25 @@ void run_timed(Attention& alg, MPI_Comm comm) {
 }
 
 std::vector<Sample> gather_samples(const Attention& alg, MPI_Comm comm) {
-  constexpr int fields = 6;
+  constexpr int fields = 8;
   int size, rank;
   MPI_Comm_size(comm, &size);
   MPI_Comm_rank(comm, &rank);
   const Timers& t = alg.timers();
-  const double mine[fields] = {t.total, t.compute, t.comm, t.idle_handoff, t.idle_tail, double(int(alg.role()))};
+  double words = 0, inter = 0;
+  for (int ph = 0; ph < num_phases; ++ph)
+    if (ph != int(Phase::rowstat)) {
+      words += t.words[ph];
+      inter += t.words_inter[ph];
+    }
+  const double mine[fields] = {t.total,     t.compute, t.comm, t.idle_handoff, t.idle_tail, double(int(alg.role())),
+                               words, inter};
   std::vector<double> all(rank == 0 ? size * fields : 0);
   MPI_Gather(mine, fields, MPI_DOUBLE, all.data(), fields, MPI_DOUBLE, 0, comm);
   std::vector<Sample> out;
   for (int r = 0; r < int(all.size()) / fields; ++r) {
     const double* x = &all[r * fields];
-    out.push_back({x[0], x[1], x[2], x[3], x[4], Role(int(x[5]))});
+    out.push_back({x[0], x[1], x[2], x[3], x[4], Role(int(x[5])), x[6], x[7]});
   }
   return out;
 }

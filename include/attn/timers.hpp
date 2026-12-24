@@ -27,6 +27,7 @@ struct Timers {
   double compute = 0, comm = 0, idle_handoff = 0, idle_tail = 0, total = 0;
   int compute_calls = 0;
   std::array<double, num_phases> words{};  // logical words received (debug, see README conventions)
+  std::array<double, num_phases> words_inter{};  // ... of which from another node (see Comm)
   std::array<double, num_phases> phase_time{};
   std::array<int, num_phases> phase_calls{};
 

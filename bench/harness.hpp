@@ -17,6 +17,7 @@ void run_timed(Attention& alg, MPI_Comm comm);
 struct Sample {
   double total, compute, comm, idle_handoff, idle_tail;
   Role role;
+  double words, words_inter;  // received in this run, row statistics excluded (as in the cost model)
   double other() const { return total - compute - comm - idle_handoff; }
 };
 

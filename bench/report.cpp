@@ -101,7 +101,7 @@ const char* const csv_header =
     "job_id,timestamp,machine,gpu,nodes,ranks_per_node,mpi,cuda,cublas,compiler,device,blas,alg,n,d1,d2,P,p1,p2,"
     "p3,T,map,dtype,seed,rep,t_total_max,crit_rank,crit_role,crit_compute,crit_comm,crit_idle_handoff,"
     "crit_idle_tail,crit_other,prod_compute,prod_comm,prod_idle,cons_compute,cons_comm,cons_idle,pred_words,"
-    "thmA_words,thmB_words,blas_threads,cpus_per_rank,cpu_bind";
+    "meas_words,meas_inter,thmA_words,thmB_words,blas_threads,cpus_per_rank,cpu_bind";
 
 std::string csv_row(const RunInfo& info, const Plan& p, uint64_t seed, int rep, const std::vector<Sample>& s) {
   const int crit = slowest(s);
@@ -115,7 +115,13 @@ std::string csv_row(const RunInfo& info, const Plan& p, uint64_t seed, int rep, 
     << p.grid.p2 << ',' << p.grid.p3 << ',' << p.T << ',' << p.map << ",f32," << seed << ',' << rep << ','
     << x.total << ',' << crit << ',' << name(x.role) << ',' << x.compute << ',' << x.comm << ',' << x.idle_handoff
     << ',' << x.idle_tail << ',' << x.other() << ',' << role_columns(s, Role::producer) << ','
-    << role_columns(s, Role::consumer) << ',' << p.words << ',' << thm_a_words(p.shape, p.P) << ',';
+    << role_columns(s, Role::consumer) << ',' << p.words << ',';
+  double meas = 0, inter = 0;  // busiest rank, and most words from other nodes on any rank
+  for (const Sample& y : s) {
+    meas = std::max(meas, y.words);
+    inter = std::max(inter, y.words_inter);
+  }
+  r << meas << ',' << inter << ',' << thm_a_words(p.shape, p.P) << ',';
   if (const double b = thm_b_words(p.shape, p.P); std::isnan(b)) r << "na";
   else r << b;
   r << ',';

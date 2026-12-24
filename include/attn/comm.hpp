@@ -49,27 +49,33 @@ class Comm {
 
   int size() const { return size_; }
   int rank() const { return rank_; }
+  // Whether the members are on more than one node. A collective over such a communicator runs at inter-node speed
+  // (every link of a ring carries the same volume), so all its words count as inter-node; a point-to-point receive
+  // counts by its source's node. Nodes are shared-memory domains, or blocks of ATTN_RANKS_PER_NODE consecutive
+  // MPI_COMM_WORLD ranks when that variable is set (for tests on one machine).
+  bool spans_nodes() const { return spans_; }
+  bool same_node(int r) const { return node_[size_t(r)] == node_[size_t(rank_)]; }
   std::vector<int> ranks_in(const Comm& other) const;  // rank in `other` of each rank of this communicator
 
   template <class T>
   void allgather(const T* send, T* recv, int64_t count, Phase ph) {
     const double t0 = start();
     do_allgather(send, recv, count, dtype_of<T>());
-    finish(ph, t0, double(size_ - 1) * count);
+    finish(ph, t0, double(size_ - 1) * count, spans_);
   }
 
   template <class T>
   void reduce_scatter(const T* send, T* recv, int64_t count, Phase ph) {
     const double t0 = start();
     do_reduce_scatter(send, recv, count, dtype_of<T>());
-    finish(ph, t0, double(size_ - 1) * count);
+    finish(ph, t0, double(size_ - 1) * count, spans_);
   }
 
   template <class T>
   void allreduce(T* buf, int64_t count, Op op, Phase ph) {
     const double t0 = start();
     do_allreduce(buf, count, dtype_of<T>(), op);
-    finish(ph, t0, 2.0 * (size_ - 1) / size_ * count);
+    finish(ph, t0, 2.0 * (size_ - 1) / size_ * count, spans_);
   }
 
   template <class T>
@@ -77,7 +83,7 @@ class Comm {
     const double t0 = start();
     Request r{.phase = ph, .idle = false};
     do_isend(buf, count, dtype_of<T>(), dest, tag, r);
-    finish(ph, t0, 0);
+    finish(ph, t0, 0, false);
     return r;
   }
 
@@ -86,7 +92,7 @@ class Comm {
     const double t0 = start();
     Request r{.phase = ph, .idle = idle_on_wait};
     do_irecv(buf, count, dtype_of<T>(), src, tag, r);
-    finish(ph, t0, double(count));
+    finish(ph, t0, double(count), !same_node(src));
     return r;
   }
 
@@ -96,7 +102,7 @@ class Comm {
   void sendrecv(const T* send, int64_t send_count, int dest, T* recv, int64_t recv_count, int src, Phase ph) {
     const double t0 = start();
     do_sendrecv(send, send_count, dest, recv, recv_count, src, dtype_of<T>());
-    finish(ph, t0, double(recv_count));
+    finish(ph, t0, double(recv_count), !same_node(src));
   }
 
  private:
@@ -106,7 +112,7 @@ class Comm {
     device_sync();
     return now();
   }
-  void finish(Phase ph, double t0, double words, bool idle = false);
+  void finish(Phase ph, double t0, double words, bool inter, bool idle = false);
 
   // Backend (comm_mpi.cpp or comm_nccl.cpp). Tags only order point-to-point messages for MPI; NCCL matches
   // send / receive pairs in issue order on each communicator, which the algorithms respect.
@@ -125,6 +131,8 @@ class Comm {
   void* stream_ = nullptr;  // cudaStream_t (NCCL backend)
   Timers* timers_ = nullptr;
   int size_ = 0, rank_ = 0;
+  std::vector<int> node_;  // node of each member (a key shared by the members on one node)
+  bool spans_ = false;
 };
 
 }  // namespace attn
