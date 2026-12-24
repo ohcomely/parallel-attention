@@ -13,4 +13,14 @@ export FI_CXI_DEFAULT_TX_SIZE=16384
 export FI_CXI_DISABLE_HOST_REGISTER=1
 export FI_CXI_RX_MATCH_MODE=software
 export FI_MR_CACHE_MONITOR=userfaultfd
+# Rendezvous and registration-cache settings that the Daint container engine sets by default since 2026-06 (Daint
+# changelog) but a uenv does not: without them NCCL all-gather across nodes reached 12.5-13 GB/s per GPU, with them
+# 22.4-22.9 GB/s (MPI: 20.5). nccl-tests, 4 nodes, 512 MB, jobs 5707206 / 5707211 / 5707218.
+export FI_CXI_RDZV_PROTO=alt_read
+export FI_CXI_RDZV_EAGER_SIZE=0
+export FI_CXI_RDZV_GET_MIN=0
+export FI_CXI_RDZV_THRESHOLD=0
+export FI_MR_CACHE_MAX_SIZE=-1
+export FI_MR_CACHE_MAX_COUNT=524288
+export FI_CXI_SAFE_DEVMEM_COPY_THRESHOLD=16777216
 export NCCL_DEBUG=${NCCL_DEBUG:-WARN}
