@@ -118,3 +118,12 @@ foreach(test test_correctness test_words test_timers)
                          ENVIRONMENT "OPENBLAS_NUM_THREADS=1;OMP_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
   endforeach()
 endforeach()
+# Inter-node word counters, with every 2 ranks pretending to be a node (one machine is enough).
+foreach(np ${ATTN_TEST_RANKS})
+  if(np GREATER 2)
+    add_test(NAME test_words_np${np}_2pernode
+             COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np} ${ATTN_MPIEXEC_EXTRA} $<TARGET_FILE:test_words>)
+    set_tests_properties(test_words_np${np}_2pernode PROPERTIES
+                         ENVIRONMENT "ATTN_RANKS_PER_NODE=2;OPENBLAS_NUM_THREADS=1;OMP_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+  endif()
+endforeach()
