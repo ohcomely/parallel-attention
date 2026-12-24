@@ -1,0 +1,39 @@
+# E1 validation on a flat network: 1 GPU per node, so every word between ranks crosses the network on its own card,
+# as in the cost model. Does time follow words (2D > 3D > Split) at P = 64 and 128? Short; one allocation, or one per P:
+#     sbatch -A ACCOUNT -N 128 -t 00:20:00 experiments/daint/job.sbatch experiments/daint/e1_flat.toml
+#     sbatch -A ACCOUNT -N 64 -t 00:15:00 experiments/daint/job.sbatch experiments/daint/e1_flat.toml --P 64
+ranks_per_node = 1
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--ntasks-per-node=1", "--cpus-per-task=72", "--gpus-per-task=1"]
+
+[defaults]
+n = 32768
+d = 16384
+warmup = 3
+reps = 20
+max_reps = 30
+ci_target = 0.05
+
+[[run]]
+alg = ["2d", "3d"]
+P = [64, 128]
+
+[[run]]
+alg = "split"
+P = [64, 128]
+T = [4, 8]
+
+[[run]]  # the two-bandwidth model's best 3D grids with one GPU per node
+alg = "3d"
+P = 64
+grid = "4x4x4"
+
+[[run]]
+alg = "3d"
+P = 128
+grid = "4x8x4"
+
+[[run]]
+alg = "split"
+P = 128
+T = [4, 8]
+grid = "4x4x4"

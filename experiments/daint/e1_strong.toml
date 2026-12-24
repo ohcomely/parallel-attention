@@ -1,6 +1,8 @@
-# E1, strong scaling (Figure 1): n = 32768, d = 16384 (n/d = 2, n^2/d^2 = 4) on up to 128 GPUs (Daint).
-# Regimes: 2D best for P <= 4, 3D from P = 32 (+14-27% fewer words than 2D), Split from P = 64 (+12-17% vs 3D).
-# Two allocations, random order within each.
+# E1, strong scaling (Figure 1): n = 32768, d = 16384 on up to 128 GPUs, 4 per node (Daint).
+# Every algorithm at its best grid by words (auto), plus the grids that tie with it (placement decides between them,
+# see the pilot) and the best grid by the two-bandwidth model where that differs. Split: T = 1 ... 16.
+# 69 runs per allocation, about 15 min. Two allocations, random order within each:
+#     sbatch -A ACCOUNT -N 32 -t 00:30:00 --array=1-2%1 experiments/daint/job.sbatch experiments/daint/e1_strong.toml
 jobs = 2
 shuffle = true
 ranks_per_node = 4
@@ -11,10 +13,10 @@ n = 32768
 d = 16384
 warmup = 5
 reps = 20
-max_reps = 100
+max_reps = 50
 ci_target = 0.05
 
-[[run]]  # single-GPU base case (Rule 1); S alone is 4 GiB, all buffers about 17 GB
+[[run]]  # single-GPU base case; S alone is 4 GiB, all buffers about 17 GB
 P = 1
 alg = "2d"
 
@@ -22,11 +24,54 @@ alg = "2d"
 alg = ["ring", "2d"]
 P = [4, 8, 16, 32, 64, 128]
 
-[[run]]  # at P = 8, 16 the best 3D/Split grids only tie with 2D; from P = 32 they win
+[[run]]
 alg = "3d"
 P = [8, 16, 32, 64, 128]
 
-[[run]]  # Split (T = 1) and Pipelined Split; TODO: replace T = 4 by T* once the time model is fitted
+[[run]]  # Split (T = 1) and Pipelined Split
 alg = "split"
-P = [8, 16, 32, 64, 128]
-T = [1, 4]
+P = [4, 8, 16, 32, 64, 128]
+T = [1, 2, 4, 8, 16]
+
+# Grids with the auto grid's words (and the two-bandwidth model's best, 3D 2x8x2 at P = 32, 4x4x8 at P = 128).
+[[run]]
+alg = "2d"
+P = 32
+grid = "8x4x1"
+
+[[run]]
+alg = "2d"
+P = 128
+grid = "16x8x1"
+
+[[run]]
+alg = "3d"
+P = 16
+grid = "4x2x2"
+
+[[run]]
+alg = "3d"
+P = 32
+grid = "2x8x2"
+
+[[run]]
+alg = "3d"
+P = 64
+grid = ["4x4x4", "8x4x2"]
+
+[[run]]
+alg = "3d"
+P = 128
+grid = ["4x8x4", "8x4x4", "4x4x8"]
+
+[[run]]
+alg = "split"
+P = 32
+T = [4, 8, 16]
+grid = ["2x4x2", "4x2x2"]
+
+[[run]]
+alg = "split"
+P = 128
+T = [2, 4, 8]
+grid = ["4x4x4", "8x4x2"]
