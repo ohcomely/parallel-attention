@@ -1,0 +1,76 @@
+# E1 pilot (not for the paper): strong scaling at n = 32768, d = 16384 up to P = 128 on one allocation, to settle
+# before the final E1: Split's T (sweep 1 ... 16), grids that tie on predicted words at P = 64 / 128 (placement
+# decides between them), and whether plain Split beats 3D at scale. Fewer repetitions than e1_strong.
+# Estimated ~10 min (46 configurations); submit with a short limit so it can be backfilled:
+#     sbatch -A ACCOUNT -N 32 -t 00:25:00 experiments/daint/job.sbatch experiments/daint/e1_pilot.toml
+ranks_per_node = 4
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
+
+[defaults]
+n = 32768
+d = 16384
+warmup = 3
+reps = 20
+max_reps = 30
+ci_target = 0.05
+
+[[run]]  # single-GPU base case
+P = 1
+alg = "2d"
+
+[[run]]
+alg = ["ring", "2d", "split"]
+P = 4
+T = 1
+
+[[run]]
+alg = "split"
+P = 4
+T = 4
+
+[[run]]
+alg = ["ring", "2d", "3d"]
+P = [8, 16, 32, 64, 128]
+
+[[run]]
+alg = "split"
+P = [8, 16]
+T = [1, 4]
+
+[[run]]
+alg = "split"
+P = [32, 64, 128]
+T = [1, 2, 4, 8, 16]
+
+# Grids with the same predicted words as the auto grid (auto: 3d 4x8x2 / 8x8x2, 2d 8x16x1, split 4x8x2).
+[[run]]
+alg = "3d"
+P = 64
+grid = ["8x4x2", "4x4x4"]
+
+[[run]]
+alg = "2d"
+P = 128
+grid = "16x8x1"
+
+[[run]]
+alg = "3d"
+P = 128
+grid = ["4x8x4", "8x4x4"]
+
+[[run]]
+alg = "split"
+P = 128
+T = 4
+grid = ["8x4x2", "4x4x4"]
+
+[[run]]  # per-rank breakdown at the largest P
+alg = ["2d", "3d"]
+P = 128
+timeline = true
+
+[[run]]
+alg = "split"
+P = 128
+T = 4
+timeline = true
