@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 #include "algs.hpp"
 #include "attn/costmodel.hpp"
@@ -29,6 +30,24 @@ Grid make_group_grid(MPI_Comm comm, Role role, Dims d, std::string_view map, Tim
   return g;
 }
 
+// Rows of one i: the a = n/(T p1) query rows of each block, in block order (n/p1 in all). Rank j of the fibre cj
+// owns the j-th contiguous stretch of them, so Q is gathered and O reduce-scattered over cj once for all blocks,
+// already in block order. Every stretch is one rectangle per block it touches.
+struct RowSet {
+  int64_t block_rows, a, start;  // global row of row x: (x / a) * block_rows + start + x % a
+  std::vector<Block> pieces(int64_t lo, int64_t hi, int64_t col0, int64_t cols) const {
+    std::vector<Block> out;
+    for (int64_t x = lo; x < hi;) {
+      const int64_t b = x / a, end = std::min(hi, (b + 1) * a);
+      out.push_back({b * block_rows + start + x % a, end - x, col0, cols});
+      x = end;
+    }
+    return out;
+  }
+};
+
+// Per block, only S moves: the producer's reduce-scatter, row max and hand-off, the consumer's all-gather. Q is
+// gathered before the first block; the row sums and O are reduced after the last one.
 class AttnSplit final : public Attention {
  public:
   AttnSplit(const Plan& p, MPI_Comm comm)
@@ -41,16 +60,17 @@ class AttnSplit final : public Attention {
         partner_(split_partner(pair_.rank())),
         g_(make_group_grid(comm, role_, p.grid, p.map, timers_)) {
     const auto [i, j, k] = g_.at;
+    rows_ = T_ * L_.a;                 // n / p1
+    owned_ = rows_ / g_.cj.size();     // n / (p1 p2)
+    const RowSet set{block_rows_, L_.a, i * L_.a};
     for (auto& s : shard_) s = DeviceMat<float>(L_.s_rows, L_.b);
     if (role_ == Role::producer) {
       k_blk_ = {j * L_.b + i * L_.b_chunk, L_.b_chunk, k * L_.c1, L_.c1};
       k_own_ = DeviceMat<float>(k_blk_.rows, k_blk_.cols);
-      for (int b = 0; b < T_; ++b) {
-        q_blk_.push_back({b * block_rows_ + i * L_.a + j * L_.a_chunk, L_.a_chunk, k * L_.c1, L_.c1});
-        q_own_.emplace_back(L_.a_chunk, L_.c1);
-      }
       k_ = DeviceMat<float>(L_.b, L_.c1);
-      q_ = DeviceMat<float>(L_.a, L_.c1);
+      q_own_ = DeviceMat<float>(owned_, L_.c1);
+      q_pieces_ = set.pieces(j * owned_, (j + 1) * owned_, k * L_.c1, L_.c1);
+      q_ = DeviceMat<float>(rows_, L_.c1);
       s_ = DeviceMat<float>(L_.a, L_.b);
       max_ = DeviceMat<float>(L_.s_rows, 1);
     } else {
@@ -58,12 +78,10 @@ class AttnSplit final : public Attention {
       v_own_ = DeviceMat<float>(v_blk_.rows, v_blk_.cols);
       v_ = DeviceMat<float>(L_.b, L_.c2);
       s_ = DeviceMat<float>(L_.a, L_.b);
-      o_partial_ = DeviceMat<float>(L_.a, L_.c2);
-      for (int b = 0; b < T_; ++b) {
-        o_own_.emplace_back(L_.a_chunk, L_.c2);
-        out_.push_back({b * block_rows_ + i * L_.a + j * L_.a_chunk, L_.a_chunk, k * L_.c2, L_.c2});
-      }
-      sum_ = DeviceMat<float>(L_.a, 1);
+      o_partial_ = DeviceMat<float>(rows_, L_.c2);
+      o_own_ = DeviceMat<float>(owned_, L_.c2);
+      out_ = set.pieces(j * owned_, (j + 1) * owned_, k * L_.c2, L_.c2);
+      sum_ = DeviceMat<float>(rows_, 1);
     }
   }
 
@@ -72,7 +90,11 @@ class AttnSplit final : public Attention {
   std::vector<InputSlot> inputs() override {
     if (role_ == Role::consumer) return {{Array::V, v_blk_, v_own_.ptr()}};
     std::vector<InputSlot> slots{{Array::K, k_blk_, k_own_.ptr()}};
-    for (int b = 0; b < T_; ++b) slots.push_back({Array::Q, q_blk_[b], q_own_[b].ptr()});
+    float* at = q_own_.ptr();
+    for (const Block& b : q_pieces_) {
+      slots.push_back({Array::Q, b, at});
+      at += b.rows * b.cols;
+    }
     return slots;
   }
 
@@ -83,42 +105,57 @@ class AttnSplit final : public Attention {
 
   std::vector<OutputPiece> output() const override {
     std::vector<OutputPiece> pieces;
-    for (size_t b = 0; b < out_.size(); ++b) pieces.push_back({out_[b], o_own_[b].ptr()});
+    const float* at = o_own_.ptr();
+    for (const Block& b : out_) {
+      pieces.push_back({b, at});
+      at += b.rows * b.cols;
+    }
     return pieces;
   }
 
  private:
   void run_producer() {
     g_.ci.allgather(k_own_.ptr(), k_.ptr(), k_own_.size(), Phase::K);
+    g_.cj.allgather(q_own_.ptr(), q_.ptr(), q_own_.size(), Phase::Q);
+    const int64_t shard = L_.s_rows * L_.b;
     for (int b = 0; b < T_; ++b) {
       timers_.block = b;
-      auto& shard = shard_[b % 2];
-      g_.cj.allgather(q_own_[b].ptr(), q_.ptr(), q_own_[b].size(), Phase::Q);
       {
         Timed _(timers_, "gemm_s");
-        gemm_nt(L_.a, L_.b, L_.c1, 1.f / std::sqrt(float(plan().shape.d1)), q_.ptr(), L_.c1, k_.ptr(), L_.c1, 0.f,
-                s_.ptr(), L_.b);
+        gemm_nt(L_.a, L_.b, L_.c1, 1.f / std::sqrt(float(plan().shape.d1)), q_.ptr() + b * L_.a * L_.c1, L_.c1,
+                k_.ptr(), L_.c1, 0.f, s_.ptr(), L_.b);
       }
       pair_.wait(req_[b % 2]);  // shard buffer from block b-2 must be sent before reuse
-      g_.ck.reduce_scatter(s_.ptr(), shard.ptr(), shard.size(), Phase::S_rs);
-      softmax_exp(g_.cj, shard.ptr(), L_.s_rows, L_.b, max_.ptr(), timers_);  // the producer sends exp(S - max)
-      req_[b % 2] = pair_.isend(shard.ptr(), shard.size(), partner_, b, Phase::S_handoff);
+      g_.ck.reduce_scatter(s_.ptr(), shard_[b % 2].ptr(), shard, Phase::S_rs);
+      softmax_exp(g_.cj, shard_[b % 2].ptr(), L_.s_rows, L_.b, max_.ptr(), timers_);  // send exp(S - max)
+      req_[b % 2] = pair_.isend(shard_[b % 2].ptr(), shard, partner_, b, Phase::S_handoff);
     }
     for (auto& r : req_) pair_.wait(r);
   }
 
   void run_consumer() {
-    req_[0] = pair_.irecv(shard_[0].ptr(), shard_[0].size(), partner_, 0, Phase::S_handoff, true);
+    const int64_t shard = L_.s_rows * L_.b;
+    req_[0] = pair_.irecv(shard_[0].ptr(), shard, partner_, 0, Phase::S_handoff, true);
     g_.ci.allgather(v_own_.ptr(), v_.ptr(), v_own_.size(), Phase::V);
     for (int b = 0; b < T_; ++b) {
       timers_.block = b;
-      auto& shard = shard_[b % 2];
       pair_.wait(req_[b % 2]);
       if (b + 1 < T_)
-        req_[(b + 1) % 2] =
-            pair_.irecv(shard_[(b + 1) % 2].ptr(), shard.size(), partner_, b + 1, Phase::S_handoff, true);
-      g_.ck.allgather(shard.ptr(), s_.ptr(), shard.size(), Phase::S_ag);
-      softmax_v_reduce(g_.cj, s_, v_, o_partial_, sum_.ptr(), o_own_[b].ptr(), timers_);
+        req_[(b + 1) % 2] = pair_.irecv(shard_[(b + 1) % 2].ptr(), shard, partner_, b + 1, Phase::S_handoff, true);
+      g_.ck.allgather(shard_[b % 2].ptr(), s_.ptr(), shard, Phase::S_ag);
+      { Timed _(timers_, "rowsum"); row_sum(L_.a, L_.b, s_.ptr(), L_.b, sum_.ptr() + b * L_.a); }
+      {
+        Timed _(timers_, "gemm_o");
+        gemm_nn(L_.a, L_.c2, L_.b, 1.f, s_.ptr(), L_.b, v_.ptr(), L_.c2, 0.f, o_partial_.ptr() + b * L_.a * L_.c2,
+                L_.c2);
+      }
+    }
+    timers_.block = -1;
+    g_.cj.allreduce(sum_.ptr(), rows_, Op::sum, Phase::rowstat);
+    g_.cj.reduce_scatter(o_partial_.ptr(), o_own_.ptr(), o_own_.size(), Phase::O);
+    {
+      Timed _(timers_, "normalize");
+      divide_rows(owned_, L_.c2, o_own_.ptr(), L_.c2, sum_.ptr() + g_.cj.rank() * owned_);
     }
   }
 
@@ -129,12 +166,12 @@ class AttnSplit final : public Attention {
   Role role_;
   int partner_;
   Grid g_;
+  int64_t rows_ = 0, owned_ = 0;
   std::array<DeviceMat<float>, 2> shard_;
   std::array<Request, 2> req_;
   Block k_blk_, v_blk_;
-  std::vector<Block> q_blk_, out_;
-  DeviceMat<float> k_own_, k_, q_, s_, v_own_, v_, o_partial_;
-  std::vector<DeviceMat<float>> q_own_, o_own_;
+  std::vector<Block> q_pieces_, out_;
+  DeviceMat<float> k_own_, k_, q_own_, q_, s_, v_own_, v_, o_partial_, o_own_;
   DeviceMat<float> max_, sum_;
 };
 
