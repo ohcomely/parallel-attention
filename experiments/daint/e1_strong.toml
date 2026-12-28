@@ -1,22 +1,23 @@
-# E1, strong scaling (Figure 1): n = 32768, d = 16384 on up to 128 GPUs, 4 per node (Daint).
-# Every algorithm at its best grid by words (auto), plus the grids that tie with it (placement decides between them,
-# see the pilot) and the best grid by the two-bandwidth model where that differs. Split: T = 1 ... 16.
-# 69 runs per allocation, about 15 min. Two allocations, random order within each:
-#     sbatch -A ACCOUNT -N 32 -t 00:30:00 --array=1-2%1 experiments/daint/job.sbatch experiments/daint/e1_strong.toml
+# E1, strong scaling (Figure 1) on Daint, 4 GPUs per node: n = 32768 and 65536, d = 16384, P = 1 ... 128.
+# Ring, 2D, 3D, Split and balanced Split. Each at its best grid by words (auto) plus the grids that tie with it on
+# words (placement decides between them). Split variants at T*/2, T*, 2 T* from tstar.toml (tools/tstar.py on the
+# calibration run calib.toml). 1 warm-up, 5 repetitions; two allocations, random order within each.
+# Small P on 8 nodes, large P on 32 (so P = 1 does not hold 32 nodes):
+#     sbatch -A ACCOUNT -N 8 -t 01:00:00 --array=1-2%1 experiments/daint/job.sbatch experiments/daint/e1_strong.toml --P 1 4 8 16 32
+#     sbatch -A ACCOUNT -N 32 -t 00:30:00 --array=1-2%1 experiments/daint/job.sbatch experiments/daint/e1_strong.toml --P 64 128
 jobs = 2
 shuffle = true
 ranks_per_node = 4
 launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
 
 [defaults]
-n = 32768
+n = [32768, 65536]
 d = 16384
-warmup = 5
-reps = 20
-max_reps = 50
-ci_target = 0.05
+warmup = 1
+reps = 5
+max_reps = 5
 
-[[run]]  # single-GPU base case; S alone is 4 GiB, all buffers about 17 GB
+[[run]]  # single-GPU base case (n = 65536: S alone is 16 GiB, about 42 GB in all)
 P = 1
 alg = "2d"
 
@@ -28,50 +29,91 @@ P = [4, 8, 16, 32, 64, 128]
 alg = "3d"
 P = [8, 16, 32, 64, 128]
 
-[[run]]  # Split (T = 1) and Pipelined Split
-alg = "split"
-P = [4, 8, 16, 32, 64, 128]
-T = [1, 2, 4, 8, 16]
+[[run]]  # not calibrated at P = 4
+alg = ["split", "split-bal"]
+P = 4
+T = [2, 4, 8]
 
-# Grids with the auto grid's words (and the two-bandwidth model's best, 3D 2x8x2 at P = 32, 4x4x8 at P = 128).
 [[run]]
+alg = ["split", "split-bal"]
+P = [8, 16, 32, 64, 128]
+T = "tstar"
+
+# Grids tied with the auto grid on words (tools/costmodel.py), per size.
+[[run]]
+n = [32768, 65536]
 alg = "2d"
 P = 32
 grid = "8x4x1"
 
 [[run]]
+n = [32768, 65536]
 alg = "2d"
 P = 128
 grid = "16x8x1"
 
 [[run]]
+n = [32768, 65536]
 alg = "3d"
 P = 16
 grid = "4x2x2"
 
 [[run]]
-alg = "3d"
-P = 32
-grid = "2x8x2"
-
-[[run]]
+n = 32768
 alg = "3d"
 P = 64
 grid = ["4x4x4", "8x4x2"]
 
 [[run]]
+n = 65536
 alg = "3d"
-P = 128
-grid = ["4x8x4", "8x4x4", "4x4x8"]
+P = 64
+grid = "8x4x2"
 
 [[run]]
+n = 32768
+alg = "3d"
+P = 128
+grid = ["4x8x4", "8x4x4"]
+
+[[run]]
+n = 32768
 alg = "split"
 P = 32
-T = [4, 8, 16]
+T = "tstar"
 grid = ["2x4x2", "4x2x2"]
 
 [[run]]
+n = 32768
 alg = "split"
 P = 128
-T = [2, 4, 8]
+T = "tstar"
 grid = ["4x4x4", "8x4x2"]
+
+[[run]]
+n = 65536
+alg = "split"
+P = 64
+T = "tstar"
+grid = ["4x4x2", "8x4x1"]
+
+[[run]]
+n = 65536
+alg = "split"
+P = 128
+T = "tstar"
+grid = ["4x8x2", "8x4x2"]
+
+[[run]]
+n = 32768
+alg = "split-bal"
+P = 32
+T = "tstar"
+grid = "2x4x2"
+
+[[run]]
+n = 65536
+alg = "split-bal"
+P = 128
+T = "tstar"
+grid = "4x8x2"

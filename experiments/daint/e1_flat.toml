@@ -1,39 +1,50 @@
-# E1 validation on a flat network: 1 GPU per node, so every word between ranks crosses the network on its own card,
-# as in the cost model. Does time follow words (2D > 3D > Split) at P = 64 and 128? Short; one allocation, or one per P:
-#     sbatch -A ACCOUNT -N 128 -t 00:20:00 experiments/daint/job.sbatch experiments/daint/e1_flat.toml
-#     sbatch -A ACCOUNT -N 64 -t 00:15:00 experiments/daint/job.sbatch experiments/daint/e1_flat.toml --P 64
+# E1 on a flat network: 1 GPU per node, so every word between ranks crosses the network on its own card, as in the
+# cost model. Does time follow words? n = 32768 and 65536, d = 16384, P = 64 and 128. Split variants at T = 4, 8, 16
+# (not calibrated in this setting). 1 warm-up, 5 repetitions; two allocations, random order within each:
+#     sbatch -A ACCOUNT -N 128 -t 00:40:00 --array=1-2%1 experiments/daint/job.sbatch experiments/daint/e1_flat.toml
 ranks_per_node = 1
+jobs = 2
+shuffle = true
 launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--ntasks-per-node=1", "--cpus-per-task=72", "--gpus-per-task=1"]
 
 [defaults]
-n = 32768
+n = [32768, 65536]
 d = 16384
-warmup = 3
-reps = 20
-max_reps = 30
-ci_target = 0.05
+warmup = 1
+reps = 5
+max_reps = 5
 
 [[run]]
 alg = ["2d", "3d"]
 P = [64, 128]
 
 [[run]]
-alg = "split"
+alg = ["split", "split-bal"]
 P = [64, 128]
-T = [4, 8]
+T = [4, 8, 16]
 
-[[run]]  # the two-bandwidth model's best 3D grids with one GPU per node
+# Grids tied with the auto grid on words (3D), and Split's fastest grid in the first flat run.
+[[run]]
+n = 32768
 alg = "3d"
 P = 64
-grid = "4x4x4"
+grid = ["4x4x4", "8x4x2"]
 
 [[run]]
+n = 32768
 alg = "3d"
 P = 128
-grid = "4x8x4"
+grid = ["4x8x4", "8x4x4"]
 
 [[run]]
+n = 65536
+alg = "3d"
+P = 64
+grid = "8x4x2"
+
+[[run]]
+n = 32768
 alg = "split"
 P = 128
-T = [4, 8]
+T = [4, 8, 16]
 grid = "4x4x4"
