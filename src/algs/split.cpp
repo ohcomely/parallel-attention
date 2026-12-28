@@ -54,6 +54,7 @@ class AttnSplit final : public Attention {
     for (auto& s : shard_) s = DeviceMat<float>(L_.s_rows, L_.b);
     // The other group's (i,.,k) fibre, in pair_ ranks: partners of this group's cj members.
     for (int r : g_.cj.ranks_in(pair_)) fibre_partners_.push_back(split_partner(r));
+    if (share_) connect_back();
     const int64_t row0 = i * L_.a;  // within a pipeline block
     if (role_ == Role::producer) {
       k_blk_ = {j * L_.b + i * L_.b_chunk, L_.b_chunk, k * L_.c1, L_.c1};
@@ -108,6 +109,21 @@ class AttnSplit final : public Attention {
 
  private:
   int back_tag(int b) const { return T_ + b; }  // O rows handed back; tags 0 .. T-1 are the S shards
+
+  // NCCL connects a pair of ranks on their first send / receive, and the caller blocks until the peer makes its
+  // matching call. The producers post their receives of returned O rows before the loop, but the consumers send
+  // them only after their blocks, so connecting then would deadlock. Connect every (consumer, producer) pair of
+  // the fibre now, one perfect matching per round: in round r consumer j sends to producer (j + r) mod p2.
+  void connect_back() {
+    const int p2 = g_.dims.p2, j = g_.cj.rank();
+    DeviceMat<float> ping(1, 1);
+    for (int r = 0; r < p2; ++r) {
+      Request q = role_ == Role::consumer
+                      ? back_.isend(ping.ptr(), 1, fibre_partners_[(j + r) % p2], 3 * T_, Phase::O)
+                      : back_.irecv(ping.ptr(), 1, fibre_partners_[(j - r + p2) % p2], 3 * T_, Phase::O, false);
+      back_.wait(q);
+    }
+  }
 
   void run_producer() {
     std::vector<Request> back;  // waited at the end: the consumers send block b only after finishing it
