@@ -29,6 +29,7 @@ A spec has top-level settings, a [defaults] table and one or more [[run]] tables
     alg = ["ring", "2d"]
     P   = [8, 16, 32]
 
+`T = "tstar"` runs T*/2, T* and 2 T* from tstar.toml next to the spec (tools/tstar.py, from a calibration run).
 Every key other than P becomes an attnbench option (`max_reps = 60` -> `--max-reps 60`, `check = true` -> `--check`).
 `timeline = true` writes timeline_<alg>_P<P>_T<T>[_<grid>]_job<j>.csv next to results.csv. All runs with the same P in one job
 go into a single `attnbench --batch` call. Each job's rows are labelled <platform>/<spec>-<job> in the job_id column.
@@ -64,6 +65,37 @@ def expand(spec):
         values = [v if isinstance(v, list) else [v] for v in merged.values()]
         runs += [dict(zip(keys, combo)) for combo in itertools.product(*values)]
     return runs
+
+
+def resolve_tstar(runs, spec, spec_path):
+    """Replace T = "tstar" by T*/2, T*, 2 T* from the table next to the spec (tstar.toml, written by tools/tstar.py),
+    keeping the values that divide the blocks exactly."""
+    if not any(r.get("T") == "tstar" for r in runs):
+        return runs
+    table_path = spec_path.parent / "tstar.toml"
+    require(table_path.exists(), f"T = \"tstar\" needs {table_path} (tools/tstar.py on a calibration run)")
+    table = tomllib.loads(table_path.read_text())
+    sys.path.insert(0, str(ROOT / "tools"))
+    import costmodel as cm
+    out = []
+    for r in runs:
+        if r.get("T") != "tstar":
+            out.append(r)
+            continue
+        section = table.get(f"rpn{spec.get('ranks_per_node')}", {}).get(f"n{r['n']}", {})
+        name = f"{r['alg']}.P{r['P']}"
+        require(name in section, f"{table_path}: no T* for {name} at n = {r['n']}, ranks_per_node = "
+                                 f"{spec.get('ranks_per_node')}")
+        t = section[name]
+        grid = r.get("grid", "auto")
+        for T in (t // 2, t, 2 * t):
+            if T < 1 or r["n"] % T:
+                continue
+            if grid != "auto" and not cm.valid(r["n"], r["d"], r.get("d2", r["d"]),
+                                               tuple(int(x) for x in grid.split("x")), r["n"] // T):
+                continue
+            out.append({**r, "T": T})
+    return out
 
 
 def require(ok, msg):
@@ -110,7 +142,7 @@ def main():
     require(rpn or not any("{nodes}" in part for part in launcher), "launcher uses {nodes}: set ranks_per_node")
     out_dir = (a.out or ROOT / "results" / platform / name).resolve()
     require(a.job is None or 1 <= a.job <= jobs, f"--job must be in 1 .. {jobs}")
-    runs = expand(spec)
+    runs = resolve_tstar(expand(spec), spec, a.spec.resolve())
     if a.P:
         runs = [r for r in runs if r["P"] in a.P]
     require(runs, f"{a.spec} defines no runs" + (f" with P in {a.P}" if a.P else ""))

@@ -1,0 +1,42 @@
+# Calibration of the pipeline depth T (not for the paper's figures): Split and balanced Split at T = 4, 8, 16 for both
+# sizes, 4 GPUs per node. tools/tstar.py fits t(T) = A + B/T + delta*T per (n, P, alg) and writes T* = sqrt(B/delta),
+# rounded to the better valid neighbour, to experiments/daint/tstar.toml, which the final specs read.
+# Also a memory / validity check at n = 65536 for the small-P runs of the final experiment (P = 1, 4).
+#     sbatch -A ACCOUNT -p debug -N 8 -t 00:20:00 experiments/daint/job.sbatch experiments/daint/calib.toml --P 1 4 8 16 32
+#     sbatch -A ACCOUNT -N 32 -t 00:15:00 experiments/daint/job.sbatch experiments/daint/calib.toml --P 64 128
+ranks_per_node = 4
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
+
+[defaults]
+d = 16384
+warmup = 1
+reps = 5
+max_reps = 5
+
+[[run]]
+alg = ["split", "split-bal"]
+n = [32768, 65536]
+P = [8, 16, 32, 64, 128]
+T = [4, 8, 16]
+
+[[run]]  # does the final experiment's small-P part fit at n = 65536?
+alg = "2d"
+n = 65536
+P = 1
+reps = 1
+max_reps = 1
+
+[[run]]
+alg = ["ring", "2d"]
+n = 65536
+P = 4
+reps = 1
+max_reps = 1
+
+[[run]]
+alg = ["split", "split-bal"]
+n = 65536
+P = 4
+T = [1, 4]
+reps = 1
+max_reps = 1
