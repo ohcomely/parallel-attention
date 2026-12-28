@@ -17,11 +17,11 @@ P = 1
 alg = "2d"
 
 [[run]]
-alg = ["ring", "2d", "3d", "split"]
+alg = ["ring", "2d", "3d", "split", "split-bal"]
 P = [4, 8]
 
 [[run]]
-alg = "split"
+alg = ["split", "split-bal"]
 P = 8
 T = 4
 timeline = true
