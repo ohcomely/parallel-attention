@@ -1,0 +1,26 @@
+# T* per setting, written by tools/tstar.py from a calibration run; read by run.py for T = "tstar".
+# source: results/daint/calib/results.csv, results/daint/calib_small/results.csv
+
+["rpn4".n32768]
+"split-bal.P128" = 4
+"split-bal.P16" = 16
+"split-bal.P32" = 16
+"split-bal.P64" = 8
+"split-bal.P8" = 32
+"split.P128" = 4
+"split.P16" = 16
+"split.P32" = 16
+"split.P64" = 8
+"split.P8" = 32
+
+["rpn4".n65536]
+"split-bal.P128" = 32
+"split-bal.P16" = 64
+"split-bal.P32" = 32
+"split-bal.P64" = 16
+"split-bal.P8" = 64
+"split.P128" = 16
+"split.P16" = 64
+"split.P32" = 32
+"split.P64" = 16
+"split.P8" = 32
