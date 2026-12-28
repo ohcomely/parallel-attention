@@ -57,13 +57,15 @@ def choose(A, B, delta, n, d, P, grid, tested):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("csv", nargs="+", type=Path, help="results.csv of calibration runs")
+    ap.add_argument("csv", nargs="+", type=Path,
+                    help="results.csv of calibration runs; for a configuration in several files the last one wins")
     ap.add_argument("--out", type=Path, help="TOML table to write (default: print only)")
     a = ap.parse_args()
 
     times = defaultdict(list)
     shape = {}
-    for path in a.csv:
+    source = {}  # a configuration measured in several files: the last file given wins (a rerun replaces old data)
+    for i, path in enumerate(a.csv):
         for r in csv.DictReader(path.open()):
             if r["alg"] not in ("split", "split-bal"):
                 continue
@@ -71,7 +73,11 @@ def main():
                 continue
             grid = (int(r["p1"]), int(r["p2"]), int(r["p3"]))
             key = (int(r["ranks_per_node"]), int(r["n"]), int(r["P"]), r["alg"], grid)
-            times[key + (int(r["T"]),)].append(float(r["t_total_max"]))
+            point = key + (int(r["T"]),)
+            if source.get(point, i) < i:
+                times[point] = []
+            source[point] = i
+            times[point].append(float(r["t_total_max"]))
             shape[key] = int(r["d1"])
 
     table = defaultdict(dict)

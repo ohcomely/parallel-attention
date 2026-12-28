@@ -78,6 +78,8 @@ class AttnSplit final : public Attention {
       v_ = DeviceMat<float>(L_.b, L_.c2);
       s_ = DeviceMat<float>(L_.a, L_.b);
       o_partial_ = DeviceMat<float>(L_.a, L_.c2);
+      if (share_)
+        for (auto& st : o_stage_) st = DeviceMat<float>(head_, L_.c2);
       for (int b = 0; b < T_; ++b)
         if (tail_) {
           o_own_.emplace_back(tail_, L_.c2);
@@ -126,14 +128,20 @@ class AttnSplit final : public Attention {
   }
 
   void run_producer() {
-    std::vector<Request> back;  // waited at the end: the consumers send block b only after finishing it
-    for (int b = 0; share_ && b < T_; ++b)
-      for (int src = 0; src < g_.dims.p2; ++src)
+    // Returned O rows of block b are received from the start of block b + 2 on (and after the loop for the last
+    // two). A receive posted earlier would wait on consumers that still need this producer's hand-offs, and NCCL
+    // does not guarantee that kernels of different communicators run at the same time on a GPU: posted before the
+    // loop it deadlocked. By block b + 2 the hand-offs b and b + 1 those consumers need are already sent.
+    std::vector<Request> back;
+    auto post_back = [&](int b) {
+      for (int src = 0; share_ && src < g_.dims.p2; ++src)
         back.push_back(back_.irecv(o_back_[b].ptr() + src * share_ * L_.c2, share_ * L_.c2, fibre_partners_[src],
                                    back_tag(b), Phase::O, true));
+    };
     g_.ci.allgather(k_own_.ptr(), k_.ptr(), k_own_.size(), Phase::K);
     for (int b = 0; b < T_; ++b) {
       timers_.block = b;
+      if (b >= 2) post_back(b - 2);
       auto& shard = shard_[b % 2];
       g_.cj.allgather(q_own_[b].ptr(), q_.ptr(), q_own_[b].size(), Phase::Q);
       {
@@ -146,6 +154,7 @@ class AttnSplit final : public Attention {
       softmax_exp(g_.cj, shard.ptr(), L_.s_rows, L_.b, max_.ptr(), timers_);  // the producer sends exp(S - max)
       req_[b % 2] = pair_.isend(shard.ptr(), shard.size(), partner_, b, Phase::S_handoff);
     }
+    for (int b = std::max(0, T_ - 2); b < T_; ++b) post_back(b);
     for (auto& r : req_) pair_.wait(r);
     for (int b = 0; share_ && b < T_; ++b) {
       timers_.block = b;
@@ -160,7 +169,9 @@ class AttnSplit final : public Attention {
   void run_consumer() {
     req_[0] = pair_.irecv(shard_[0].ptr(), shard_[0].size(), partner_, 0, Phase::S_handoff, true);
     g_.ci.allgather(v_own_.ptr(), v_.ptr(), v_own_.size(), Phase::V);
-    std::vector<Request> back;
+    // Returned O rows go out from a double buffer: before reusing it, block b waits only for block b - 2's sends,
+    // whose receives the producers post when they start block b (before the hand-off b that this block needed).
+    std::array<std::vector<Request>, 2> back;
     for (int b = 0; b < T_; ++b) {
       timers_.block = b;
       auto& shard = shard_[b % 2];
@@ -169,14 +180,19 @@ class AttnSplit final : public Attention {
         req_[(b + 1) % 2] =
             pair_.irecv(shard_[(b + 1) % 2].ptr(), shard.size(), partner_, b + 1, Phase::S_handoff, true);
       g_.ck.allgather(shard.ptr(), s_.ptr(), shard.size(), Phase::S_ag);
-      for (auto& r : back) back_.wait(r);  // o_partial is overwritten below
-      back.clear();
       softmax_v_reduce(g_.cj, s_, v_, o_partial_, sum_.ptr(), tail_ ? o_own_[b].ptr() : nullptr, timers_, head_);
-      for (int dst = 0; share_ && dst < g_.dims.p2; ++dst)
-        back.push_back(back_.isend(o_partial_.ptr() + dst * share_ * L_.c2, share_ * L_.c2, fibre_partners_[dst],
+      if (!share_) continue;
+      auto& sent = back[b % 2];
+      for (auto& r : sent) back_.wait(r);  // block b - 2's rows have left the stage buffer
+      sent.clear();
+      auto& stage = o_stage_[b % 2];
+      { Timed _(timers_, "stage_o"); copy_device(stage.ptr(), o_partial_.ptr(), stage.bytes()); }
+      for (int dst = 0; dst < g_.dims.p2; ++dst)
+        sent.push_back(back_.isend(stage.ptr() + dst * share_ * L_.c2, share_ * L_.c2, fibre_partners_[dst],
                                    back_tag(b), Phase::O));
     }
-    for (auto& r : back) back_.wait(r);
+    for (auto& sent : back)
+      for (auto& r : sent) back_.wait(r);
   }
 
   int T_;
@@ -198,6 +214,7 @@ class AttnSplit final : public Attention {
   std::vector<Block> q_blk_, out_;
   DeviceMat<float> k_own_, k_, q_, s_, v_own_, v_, o_partial_;
   std::vector<DeviceMat<float>> q_own_, o_own_, o_back_;
+  std::array<DeviceMat<float>, 2> o_stage_;  // consumer: normalised O rows on their way back, double-buffered
   DeviceMat<float> max_, sum_;
 };
 
