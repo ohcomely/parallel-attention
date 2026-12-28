@@ -1,0 +1,46 @@
+# Follow-up to calib.toml at P <= 32 (its debug job hung in split-bal at P = 32, T = 16, fixed since): T = 32, 64
+# where T = 16 was still the fastest, balanced Split again at every T (new code), and the memory check at n = 65536,
+# P = 1 and 4. tools/tstar.py takes both CSVs, this one last (it replaces calib.toml's split-bal points).
+#     sbatch -A ACCOUNT -p debug -N 8 -t 00:30:00 experiments/daint/job.sbatch experiments/daint/calib_small.toml
+ranks_per_node = 4
+launcher = ["srun", "--nodes={nodes}", "--ntasks={P}", "--cpus-per-task=72", "--gpus-per-task=1"]
+
+[defaults]
+d = 16384
+warmup = 1
+reps = 5
+max_reps = 5
+
+[[run]]
+alg = ["split", "split-bal"]
+n = [32768, 65536]
+P = [8, 16, 32]
+T = [32, 64]
+
+[[run]]
+alg = "split-bal"
+n = [32768, 65536]
+P = [8, 16, 32]
+T = [4, 8, 16]
+
+[[run]]  # does the final experiment's small-P part fit at n = 65536?
+alg = "2d"
+n = 65536
+P = 1
+reps = 1
+max_reps = 1
+
+[[run]]
+alg = ["ring", "2d"]
+n = 65536
+P = 4
+reps = 1
+max_reps = 1
+
+[[run]]
+alg = ["split", "split-bal"]
+n = 65536
+P = 4
+T = [1, 4]
+reps = 1
+max_reps = 1
